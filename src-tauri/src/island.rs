@@ -46,13 +46,18 @@ fn place(window: &WebviewWindow) -> Result<(), String> {
 
 /// Lets the mouse reach the island only while it's over the island (about 30 checks a second).
 fn hit_test(w: WebviewWindow) {
-    let mut catching = false;
+    let (mut catching, mut n, mut pk) = (false, 0u32, None);
     loop {
         std::thread::sleep(std::time::Duration::from_millis(30));
-        if w.app_handle().get_webview_window("island").is_none() {
-            return; // closed
+        // the window's place and scale barely change: ask (a round trip to the UI thread) once a second
+        if n % 33 == 0 {
+            if w.app_handle().get_webview_window("island").is_none() {
+                return; // closed
+            }
+            pk = w.inner_position().ok().zip(w.scale_factor().ok());
         }
-        let (Ok(c), Ok(p), Ok(k)) = (w.cursor_position(), w.inner_position(), w.scale_factor()) else { continue };
+        n = n.wrapping_add(1);
+        let (Ok(c), Some((p, k))) = (w.cursor_position(), pk) else { continue };
         let (x, y) = ((c.x - p.x as f64) / k, (c.y - p.y as f64) / k);
         let (hx, hy, hw, hh) = *HIT.lock().unwrap();
         let inside = x >= hx && x < hx + hw && y >= hy && y < hy + hh;
@@ -141,7 +146,7 @@ pub async fn island_stats() -> Stats {
 #[tauri::command]
 pub async fn audio_levels(src: String) -> [f32; 3] {
     #[cfg(windows)]
-    return win::levels(&src).unwrap_or_default();
+    return win::levels(&src);
     #[cfg(not(windows))]
     {
         let _ = src;
@@ -189,7 +194,6 @@ pub async fn set_spotify_volume(v: u32) -> Result<(), String> {
 mod win {
     use super::*;
     use base64::Engine;
-    use std::cell::RefCell;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
     use windows::core::{Interface, Result};
@@ -214,10 +218,11 @@ mod win {
     static CPU_LAST: Mutex<(u64, u64)> = Mutex::new((0, 0));
     const TICKS: f64 = 10_000_000.0; // TimeSpan / FILETIME units per second
 
-    thread_local! {
-        /// The music's level meters, looked up again every couple of seconds (songs start, devices change).
-        static METERS: RefCell<Option<(Instant, String, Vec<IAudioMeterInformation>)>> = const { RefCell::new(None) };
-    }
+    /// What the visualizer asked for last (which app, when) and the levels the meter thread read for it.
+    static WANT: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    static LEVELS: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
+    /// Spotify's mixer volume, read at most every few seconds (finding it walks every sound session).
+    static SPOTIFY_VOL: Mutex<Option<(Instant, Option<u32>)>> = Mutex::new(None);
 
     fn fail() -> windows::core::Error {
         windows::core::Error::from_hresult(E_FAIL)
@@ -325,28 +330,51 @@ mod win {
         unsafe { Some(if e.GetMute().ok()?.as_bool() { 0 } else { (e.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as u32 }) }
     }
 
-    pub fn levels(src: &str) -> Result<[f32; 3]> {
-        METERS.with(|m| {
-            let mut m = m.borrow_mut();
-            if m.as_ref().is_none_or(|(t, s, _)| s != src || t.elapsed() > Duration::from_secs(2)) {
-                let meters = music_sessions(src)?.into_iter().filter_map(|s| s.cast().ok()).collect();
-                *m = Some((Instant::now(), src.to_string(), meters));
+    /// The latest levels; starts the meter thread on first use.
+    pub fn levels(src: &str) -> [f32; 3] {
+        let mut w = WANT.lock().unwrap();
+        if w.is_none() {
+            std::thread::spawn(meter_thread);
+        }
+        *w = Some((src.to_string(), Instant::now()));
+        *LEVELS.lock().unwrap()
+    }
+
+    /// One thread owns the meters (the commands run on many threads, and each one finding the
+    /// sessions again cost real CPU). It reads them only while the visualizer keeps asking.
+    fn meter_thread() {
+        let mut cache: Option<(Instant, String, Vec<IAudioMeterInformation>)> = None;
+        loop {
+            let want = WANT.lock().unwrap().clone();
+            let Some((src, _)) = want.filter(|(_, t)| t.elapsed() < Duration::from_secs(1)) else {
+                cache = None; // nobody's watching: let go of the meters and nap
+                *LEVELS.lock().unwrap() = [0.0; 3];
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            };
+            if cache.as_ref().is_none_or(|(t, s, _)| *s != src || t.elapsed() > Duration::from_secs(3)) {
+                let meters = music_sessions(&src).map(|v| v.into_iter().filter_map(|s| s.cast().ok()).collect()).unwrap_or_default();
+                cache = Some((Instant::now(), src, meters));
             }
             let mut out = [0f32; 3];
-            for meter in &m.as_ref().unwrap().2 {
+            for meter in &cache.as_ref().unwrap().2 {
                 unsafe {
                     let Ok(peak) = meter.GetPeakValue() else { continue };
-                    let mut ch = vec![0f32; meter.GetMeteringChannelCount().unwrap_or(0) as usize];
-                    if ch.is_empty() || meter.GetChannelsPeakValues(&mut ch).is_err() {
-                        ch = vec![peak];
+                    let mut ch = [0f32; 2];
+                    let n = meter.GetMeteringChannelCount().unwrap_or(0).min(2) as usize;
+                    if n == 0 || meter.GetChannelsPeakValues(&mut ch[..n]).is_err() {
+                        ch = [peak, peak];
+                    } else if n == 1 {
+                        ch[1] = ch[0];
                     }
                     out[0] = out[0].max(peak);
                     out[1] = out[1].max(ch[0]);
-                    out[2] = out[2].max(*ch.get(1).unwrap_or(&ch[0]));
+                    out[2] = out[2].max(ch[1]);
                 }
             }
-            Ok(out)
-        })
+            *LEVELS.lock().unwrap() = out;
+            std::thread::sleep(Duration::from_millis(40));
+        }
     }
 
     fn spotify_volumes() -> Result<Vec<ISimpleAudioVolume>> {
@@ -354,8 +382,19 @@ mod win {
     }
 
     fn spotify_volume() -> Option<u32> {
-        let v = spotify_volumes().ok()?.into_iter().next()?;
-        unsafe { Some(if v.GetMute().ok()?.as_bool() { 0 } else { (v.GetMasterVolume().ok()? * 100.0).round() as u32 }) }
+        let mut c = SPOTIFY_VOL.lock().unwrap();
+        if let Some((t, v)) = *c {
+            if t.elapsed() < Duration::from_secs(5) {
+                return v;
+            }
+        }
+        let read = || {
+            let v = spotify_volumes().ok()?.into_iter().next()?;
+            unsafe { Some(if v.GetMute().ok()?.as_bool() { 0 } else { (v.GetMasterVolume().ok()? * 100.0).round() as u32 }) }
+        };
+        let v = read();
+        *c = Some((Instant::now(), v));
+        v
     }
 
     pub fn set_spotify_volume(v: u32) -> Result<()> {
@@ -369,6 +408,7 @@ mod win {
                 s.SetMasterVolume(v.min(100) as f32 / 100.0, std::ptr::null())?;
             }
         }
+        *SPOTIFY_VOL.lock().unwrap() = Some((Instant::now(), Some(v.min(100))));
         Ok(())
     }
 

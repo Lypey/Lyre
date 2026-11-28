@@ -340,7 +340,7 @@ function island() {
   let busy = false, lo = 1, hi = 0;
   setInterval(async () => {
     const groups = document.querySelectorAll('.bars:not(.paused)');
-    if (!groups.length || busy) return;
+    if (!groups.length || busy || document.hidden) return;
     busy = true;
     let l; try { l = await invoke('audio_levels', { src: current()?.src || 'lyre' }); } catch { l = [0, 0, 0]; } finally { busy = false; }
     const [p, L, R] = l;
