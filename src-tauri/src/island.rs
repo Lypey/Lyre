@@ -413,8 +413,19 @@ mod win {
     }
 
     /// Spotify's media session: the desktop app ("Spotify.exe") or the Microsoft Store one ("SpotifyAB.SpotifyMusic_...").
+    /// One media-session manager for the app's lifetime: asking Windows for a new one every second
+    /// left them piling up (each one follows every app's media updates) until Lyre ate whole cores.
+    static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
+
     fn session() -> Result<Option<Session>> {
-        let all = Sessions::RequestAsync()?.join()?.GetSessions()?;
+        let mgr = {
+            let mut m = SESSIONS.lock().unwrap();
+            if m.is_none() {
+                *m = Some(Sessions::RequestAsync()?.join()?);
+            }
+            m.clone().unwrap()
+        };
+        let all = mgr.GetSessions()?;
         Ok(all.into_iter().find(|s| s.SourceAppUserModelId().map(|id| id.to_string().to_lowercase().contains("spotify")).unwrap_or(false)))
     }
 

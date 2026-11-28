@@ -102,8 +102,11 @@ function island() {
 
   // ---------- system stats + Spotify, once a second ----------
   let lastVol = null;
+  let polling = false;
   async function poll() {
-    let st; try { st = await invoke('island_stats'); } catch { return; }
+    if (polling) return; // a slow answer must not stack up more calls behind it
+    polling = true;
+    let st; try { st = await invoke('island_stats'); } catch { return; } finally { polling = false; }
     if (dragging) { st.volume = S.stats.volume; if (st.spotify && S.sp) st.spotify.volume = S.sp.volume; } // the slider being dragged wins
     S.stats = st;
     if (st.volume != null && lastVol != null && st.volume !== lastVol && C.hud && !S.open) { S.hud = Date.now() + 1600; render(); setTimeout(render, 1650); }
@@ -351,7 +354,7 @@ function island() {
     hist.unshift(norm(p)); hist.length = 5;
     const now = [norm(L), hist[2] ?? 0, hist[0], hist[4] ?? 0, norm(R)]; // left, a moment ago, now, a little longer ago, right
     now.forEach((v, i) => { lv[i] = Math.max(v, lv[i] * .75); }); // jumps up fast, falls back smoothly
-    for (const g of groups) g.querySelectorAll('i').forEach((e, i) => { e.style.height = `${Math.round(15 + 85 * lv[(i + (g.children.length === 4 ? 1 : 0)) % 5])}%`; });
+    for (const g of groups) g.querySelectorAll('i').forEach((e, i) => { e.style.transform = `scaleY(${(.15 + .85 * lv[(i + (g.children.length === 4 ? 1 : 0)) % 5]).toFixed(2)})`; });
   }, 50);
 
   async function show() { if (!C.on) return win?.hide(); if (win && !(await win.isVisible())) await win.show(); render(); }

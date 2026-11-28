@@ -47,8 +47,9 @@ svg { width: 14px; height: 14px; fill: currentColor; flex: none; display: block;
 .batt.low i { background: #ff453a; } .batt.chg i { background: #30d158; }
 .mini-art { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; background: var(--tile); }
 .bars { display: flex; gap: 2px; align-items: center; height: 14px; }
-.bars i { width: 2.5px; height: 18%; border-radius: 2px; background: var(--acc); transition: height .06s linear; }
-.bars.paused i { height: 18% !important; background: var(--mute); }
+/* the bars scale instead of changing height: scaling is drawn by the GPU, height made the island re-lay out every frame */
+.bars i { width: 2.5px; height: 100%; border-radius: 2px; background: var(--acc); transform: scaleY(.18); transition: transform .06s linear; will-change: transform; }
+.bars.paused i { transform: scaleY(.18) !important; background: var(--mute); will-change: auto; }
 .src-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .src-row .src { margin-top: 0; }
 .src-row .bars { height: 12px; }

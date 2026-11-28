@@ -805,7 +805,8 @@ function syncLyrics(force) {
   });
 }
 let raf = 0;
-function startLyricLoop() { if (raf) return; const step = () => { if (media.paused) { raf = 0; return; } syncLyrics(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
+// capped near 60 fps: high-refresh screens (144-240 Hz) would otherwise repaint every syllable's fill 2-4x as often for no visible gain
+function startLyricLoop() { if (raf) return; let last = 0; const step = n => { if (media.paused) { raf = 0; return; } raf = requestAnimationFrame(step); if (n - last < 15) return; last = n; syncLyrics(); }; raf = requestAnimationFrame(step); }
 for (const box of [lyricsBox, $('#imLyrics')]) for (const ev of ['wheel', 'touchmove']) box.addEventListener(ev, () => { box._hold = Date.now() + 3500; }, { passive: true });
 
 async function setTrackLyrics(t, text, src) { t.lyrics = text || null; t.lyricsSrc = text ? src : ''; t.lyricsTried = true; await saveTrack(t); if (S.now === t) { S.lyrMsg = ''; setLyrics(t.lyrics, t.lyricsSrc); } }
