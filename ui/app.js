@@ -1172,6 +1172,7 @@ function setSound(patch) {
   if (relimit && G.ctx) wireLimiter();
   applySound();
   clearTimeout(sndSaveT); sndSaveT = setTimeout(() => ls.setItem('gp.sound', JSON.stringify(snd)), 250);
+  if ('vol' in patch || 'muted' in patch) islandSync(); // the island's Lyre volume slider follows
 }
 let fadeTok = 0, fadingOut = false;
 function fadeIn() {
@@ -1255,10 +1256,10 @@ async function islandSync() {
     islandArt = { id: t.id, url };
   }
   if (t !== S.now) return; // song changed while the cover was read; its own update follows
-  TAURI.event.emit('lyre-now', t ? { title: t.title, artist: t.artist || '', playing: !media.paused, pos: media.currentTime || 0, dur: isFinite(media.duration) ? media.duration : 0, art: t.cover ? islandArt.url : '' } : null);
+  TAURI.event.emit('lyre-now', t ? { title: t.title, artist: t.artist || '', playing: !media.paused, pos: media.currentTime || 0, dur: isFinite(media.duration) ? media.duration : 0, art: t.cover ? islandArt.url : '', vol: snd.muted ? 0 : Math.round(snd.vol * 100) } : null);
 }
 TAURI?.event?.listen('island-hello', islandSync);
-TAURI?.event?.listen('island-cmd', ({ payload: { a, v } }) => ({ toggle, next: () => next(), prev, seek: () => { if (S.now && media.duration) media.currentTime = Math.max(0, Math.min(media.duration, +v || 0)); } })[a]?.());
+TAURI?.event?.listen('island-cmd', ({ payload: { a, v } }) => ({ toggle, next: () => next(), prev, vol: () => setSound({ vol: Math.max(0, Math.min(100, +v || 0)) / 100, muted: false }), seek: () => { if (S.now && media.duration) media.currentTime = Math.max(0, Math.min(media.duration, +v || 0)); } })[a]?.());
 
 // ================= playlist import: Spotify / YouTube Music sign-in, or an exported file =================
 // Your app's client IDs from developer.spotify.com and console.cloud.google.com (a "Desktop app" OAuth client;

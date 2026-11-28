@@ -72,8 +72,8 @@ function island() {
     stats: {}, wx: null, month: new Date(),
     timer: { total: 300, left: 300, end: 0, done: false },
   };
+  let dragging = false; // a volume slider is being dragged
 
-  let dragging = false; // the volume slider
   // ---------- music: Lyre (events from the main window) and Spotify (polled through Windows) ----------
   const wants = src => C.source === 'both' || C.source === src;
   function current() {
@@ -88,7 +88,7 @@ function island() {
     if (m?.playing) S.last = m.src;
     if (key && songKey && key !== songKey && C.songPeek && !S.open && !S.hover) peek('music', 4000);
     songKey = key;
-    if (!(S.open && S.tab === 'ctl')) soft(); // the controls panel only changes when you use it
+    soft();
   }
   listen('lyre-now', p => { S.lyre = p && { ...p, src: 'lyre', at: Date.now() }; onMusic(); });
 
@@ -104,10 +104,10 @@ function island() {
   let lastVol = null;
   async function poll() {
     let st; try { st = await invoke('island_stats'); } catch { return; }
+    if (dragging) { st.volume = S.stats.volume; if (st.spotify && S.sp) st.spotify.volume = S.sp.volume; } // the slider being dragged wins
     S.stats = st;
-    if (st.volume != null && lastVol != null && st.volume !== lastVol && C.hud && !S.open && !dragging) { S.hud = Date.now() + 1600; render(); setTimeout(render, 1650); }
+    if (st.volume != null && lastVol != null && st.volume !== lastVol && C.hud && !S.open) { S.hud = Date.now() + 1600; render(); setTimeout(render, 1650); }
     lastVol = st.volume;
-    if (S.open && S.tab === 'ctl' && !dragging && st.volume != null) showVol(st.volume);
     const sp = st.spotify;
     S.sp = sp && sp.title ? { ...sp, src: 'spotify', at: Date.now(), art: S.spArt } : null;
     const k = sp ? sp.title + '|' + sp.artist : '';
@@ -125,7 +125,7 @@ function island() {
     try {
       if (wxPlace?.q !== C.city) {
         const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(C.city.trim())}`)).json();
-        const r = g.results?.[0]; if (!r) { S.wx = { err: 'City not found' }; return render(); }
+        const r = g.results?.[0]; if (!r) { S.wx = null; return render(); }
         wxPlace = { q: C.city, lat: r.latitude, lon: r.longitude, name: r.name };
       }
       const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${wxPlace.lat}&longitude=${wxPlace.lon}&current=temperature_2m,weather_code,is_day${C.unit === 'f' ? '&temperature_unit=fahrenheit' : ''}`)).json();
@@ -138,10 +138,7 @@ function island() {
   // ---------- timer ----------
   const T = S.timer;
   const tLeft = () => T.end ? Math.max(0, (T.end - Date.now()) / 1000) : T.left;
-  function timerTick() {
-    if (T.end && Date.now() >= T.end) { T.end = 0; T.left = 0; T.done = true; chime(); peek('cal', 8000); }
-  }
-  setInterval(timerTick, 250);
+  setInterval(() => { if (T.end && Date.now() >= T.end) { T.end = 0; T.left = 0; T.done = true; chime(); peek('cal', 8000); } }, 250);
   function chime() {
     try {
       const a = new AudioContext(), t = a.currentTime;
@@ -149,87 +146,94 @@ function island() {
     } catch {}
   }
 
-  // ---------- open / close, sizing ----------
-  const SIZES = { music: [380, 168], cal: [430, 236], ctl: [380, 214] };
+  // ---------- open / close ----------
+  const SIZES = { music: [380, 168], cal: [430, 236], ctl: [380, 246] };
   const tabs = () => ['music', C.calendar && 'cal', C.controls && 'ctl'].filter(Boolean);
-  let fitTok = 0, curW = 0, curH = 0, want = '';
-  // the window grows before the island animates bigger and shrinks after it animates smaller;
-  // winH < h when the island is tucked away (only a thin strip of window is left to catch the mouse)
-  function size(w, h, winH = h) {
-    const pw = parseFloat(isl.style.getPropertyValue('--w')) || w, ph = parseFloat(isl.style.getPropertyValue('--h')) || h;
+  // The window is a fixed see-through strip; only the island itself catches the mouse (see island.rs).
+  let lastHit = '';
+  function size(w, h, tucked) {
     isl.style.setProperty('--w', w + 'px'); isl.style.setProperty('--h', h + 'px');
-    const W = w + 24, k = W + 'x' + winH; // + the two ears
-    if (k === want) return; want = k;
-    const tok = ++fitTok, fit = (a, b) => { curW = a; curH = b; invoke('island_fit', { width: a, height: b }).catch(() => {}); };
-    // the wobble overshoots by up to ~23% of the change: keep that much room until it settles (.75 s)
-    const roomW = Math.ceil(Math.abs(w - pw) * .25), roomH = winH === h ? Math.ceil(Math.abs(h - ph) * .25) : 0;
-    fit(Math.max(W + roomW, curW), Math.max(winH + roomH, curH));
-    setTimeout(() => tok === fitTok && fit(W, winH), 780);
+    const r = dragging ? [0, 0, innerWidth, innerHeight] : [(innerWidth - w) / 2 - 12, 0, w + 24, tucked ? 6 : h]; // + the two ears
+    const k = r.join(); if (k !== lastHit) { lastHit = k; invoke('island_hit', { x: r[0], y: r[1], w: r[2], h: r[3] }).catch(() => {}); }
   }
   let peekT;
   function peek(tab, ms) { clearTimeout(peekT); setOpen(true, tab); peekT = setTimeout(() => { if (!S.hover) setOpen(false); }, ms); }
   function setOpen(v, tab) {
+    if (v && !S.open) isl.classList.remove('settled');
     S.open = v;
-    if (v) S.tab = tabs().includes(tab) ? tab : S.tab in SIZES && tabs().includes(S.tab) ? S.tab : 'music';
+    if (v) S.tab = tabs().includes(tab) ? tab : tabs().includes(S.tab) ? S.tab : 'music';
     render();
   }
+  // the wobble plays once as it opens; switching tabs while open just glides
+  isl.addEventListener('transitionend', e => { if (e.target === isl && S.open) isl.classList.add('settled'); });
+  const firstTab = () => current() ? 'music' : tabs()[1] || 'music';
   let hoverT, leaveT;
   isl.addEventListener('mouseenter', () => {
     S.hover = true; clearTimeout(leaveT); clearTimeout(peekT);
-    if (C.open === 'hover' && !S.open) hoverT = setTimeout(() => setOpen(true, current() ? 'music' : tabs()[1] || 'music'), 140);
-    else if (isl.classList.contains('hidden')) render();
+    if (C.open === 'hover' && !S.open) hoverT = setTimeout(() => setOpen(true, firstTab()), 140);
+    render();
   });
-  isl.addEventListener('mouseleave', () => { S.hover = false; clearTimeout(hoverT); leaveT = setTimeout(() => { if (!dragging) setOpen(false); }, 350); render(); });
-  $('#pill').addEventListener('click', () => { if (!S.open) setOpen(true, current() ? 'music' : tabs()[1] || 'music'); });
+  isl.addEventListener('mouseleave', () => {
+    S.hover = false; clearTimeout(hoverT);
+    leaveT = setTimeout(() => { if (!dragging && !S.hover) setOpen(false); }, 350);
+    render();
+  });
+  $('#pill').addEventListener('click', () => { if (!S.open) setOpen(true, firstTab()); });
 
   // ---------- rendering ----------
+  // Parts that change every tick (clock, progress, timer, sliders) are marked data-d and filled in place,
+  // so the rest is only rebuilt when it really changes: no flicker, no lost hovers or clicks.
   const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(C.seconds && { second: '2-digit' }), hour12: !C.h24 });
-  const battery = () => { const b = S.stats.battery; if (b == null) return null; return h('span', { class: 'w', title: `Battery ${b}%${S.stats.charging ? ', charging' : ''}` }, h('span', { class: `batt${b <= 20 ? ' low' : ''}${S.stats.charging ? ' chg' : ''}` }, h('i', { style: `width:${b}%` })), `${b}%`); };
+  const dyn = (tag, d, props = {}) => h(tag, { ...props, 'data-d': d });
+  const img = (src, cls) => h('img', { class: cls, src, alt: '' });
+  const battery = () => { const b = S.stats.battery; if (b == null) return null; return h('span', { class: 'w', title: `Battery ${b}%${S.stats.charging ? ', charging' : ''}` }, h('span', { class: `batt${b <= 20 ? ' low' : ''}${S.stats.charging ? ' chg' : ''}` }, h('i', { style: `width:${b}%` })), h('span', { class: 'n' }, `${b}%`)); };
   function widget(k) {
     const st = S.stats;
     if (k === 'weather') return S.wx?.t != null ? h('span', { class: 'w', title: S.wx.place }, svg(wxIcon(S.wx)), `${S.wx.t}°${C.unit.toUpperCase()}`) : null;
     if (k === 'battery') return battery();
-    if (k === 'volume') return st.volume != null ? h('span', { class: 'w' }, svg('vol'), `${st.volume}%`) : null;
+    if (k === 'volume') return st.volume != null ? h('span', { class: 'w' }, svg('vol'), h('span', { class: 'n' }, `${st.volume}%`)) : null;
     if (k === 'date') return h('span', { class: 'w' }, new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric' }));
-    const v = st[k]; return v != null ? h('span', { class: 'w' }, h('b', {}, k === 'disk' ? 'C:' : k.toUpperCase()), `${v}%`) : null;
+    const v = st[k]; return v != null ? h('span', { class: 'w' }, h('b', {}, k === 'disk' ? 'C:' : k.toUpperCase()), h('span', { class: 'n' }, `${v}%`)) : null;
   }
-  const bars = playing => h('span', { class: `bars${playing ? '' : ' paused'}` }, h('i'), h('i'), h('i'), h('i'));
-  const progress = (pos, dur, onSeek) => h('div', { class: 'track', onclick: e => { const r = e.currentTarget.getBoundingClientRect(); onSeek(clamp((e.clientX - r.left) / r.width, 0, 1)); } }, h('i', { style: `width:${dur ? clamp(pos / dur, 0, 1) * 100 : 0}%` }));
+  const bars = (n, playing) => h('span', { class: `bars${playing ? '' : ' paused'}`, 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('i')));
+  const progress = (d, onSeek) => h('div', { class: 'track', onclick: e => { const r = e.currentTarget.getBoundingClientRect(); onSeek(clamp((e.clientX - r.left) / r.width, 0, 1)); } }, dyn('i', d));
 
   function pillRow() {
     const m = current(), hud = S.hud > Date.now() && S.stats.volume != null;
-    if (hud) return [h('div', { class: 'hud' }, svg('vol'), progress(S.stats.volume, 100, () => {}), h('span', { class: 'clock' }, `${S.stats.volume}%`))];
-    const timer = T.end ? h('span', { class: 'w' }, svg('cal'), fmt(tLeft())) : null;
-    if (m?.playing) return [
-      C.pillArt && (m.art ? h('img', { class: 'mini-art', src: m.art, alt: '' }) : h('span', { class: 'mini-art' })),
-      h('span', { class: 'clock' }, clock()), timer, C.bars && bars(true)];
-    return [h('div', { class: 'side' }, C.left.map(widget)), h('span', { class: 'clock' }, clock()), h('div', { class: 'side' }, timer, C.right.map(widget))];
+    if (hud) return [h('div', { class: 'hud' }, svg('vol'), progress('hud', () => {}), dyn('span', 'hudn', { class: 'clock n' }))];
+    const timer = T.end ? h('span', { class: 'w' }, svg('cal'), dyn('span', 'timer')) : null;
+    const playing = !!m?.playing;
+    return [
+      playing && C.pillArt && (m.art ? img(m.art, 'mini-art') : h('span', { class: 'mini-art' })),
+      h('div', { class: 'side' }, C.left.map(widget)), dyn('span', 'clock', { class: 'clock' }), h('div', { class: 'side' }, timer, C.right.map(widget)),
+      playing && C.bars && bars(4, true)];
   }
 
   function head() {
     const t = tabs();
     return h('div', { class: 'head' },
-      h('div', { class: 'tabs' }, t.length > 1 && t.map(k => h('button', { class: `ib${S.tab === k ? ' on' : ''}`, title: { music: 'Music', cal: 'Calendar & timer', ctl: 'Controls' }[k], onclick: () => { S.tab = k; render(); } }, svg({ music: 'music', cal: 'cal', ctl: 'grid' }[k])))),
-      h('span', { class: 'clock' }, clock()),
-      h('div', { class: 'right' }, battery(), h('button', { class: 'ib', title: 'Island settings', onclick: () => invoke('island_settings') }, svg('gear'))));
+      h('div', { class: 'tabs' }, t.length > 1 && t.map(k => h('button', { class: `ib${S.tab === k ? ' on' : ''}`, title: { music: 'Music', cal: 'Calendar & timer', ctl: 'Controls' }[k], 'aria-label': { music: 'Music', cal: 'Calendar and timer', ctl: 'Controls' }[k], onclick: () => { S.tab = k; render(); } }, svg({ music: 'music', cal: 'cal', ctl: 'grid' }[k])))),
+      dyn('span', 'clock', { class: 'clock' }),
+      h('div', { class: 'right' }, battery(), h('button', { class: 'ib', title: 'Island settings', 'aria-label': 'Island settings', onclick: () => invoke('island_settings') }, svg('gear'))));
   }
 
   function musicView() {
     const m = current();
     if (!m) return h('div', { class: 'view' }, h('div', { class: 'empty' }, h('div', {}, 'Nothing playing',
       h('div', { class: 'row' }, wants('lyre') && h('button', { class: 'chip', onclick: () => invoke('island_open_lyre') }, 'Open Lyre'), wants('spotify') && h('button', { class: 'chip', onclick: () => invoke('island_open_spotify') }, 'Open Spotify')))));
-    const pos = posOf(m);
     return h('div', { class: 'view' },
       h('div', { class: 'music' },
-        m.art ? h('img', { class: 'art', src: m.art, alt: '' }) : h('div', { class: 'art' }, svg('music')),
+        m.art ? img(m.art, 'art') : h('div', { class: 'art' }, svg('music')),
         h('div', { class: 'meta' },
           h('div', { class: 't ell', title: m.title }, m.title), h('div', { class: 'a ell' }, m.artist || 'Unknown artist'),
-          h('button', { class: 'src', title: `Open ${m.src === 'lyre' ? 'Lyre' : 'Spotify'}`, onclick: () => invoke(m.src === 'lyre' ? 'island_open_lyre' : 'island_open_spotify') }, m.src === 'lyre' ? 'Lyre' : 'Spotify'),
+          h('div', { class: 'src-row' },
+            h('button', { class: 'src', title: `Open ${m.src === 'lyre' ? 'Lyre' : 'Spotify'}`, onclick: () => invoke(m.src === 'lyre' ? 'island_open_lyre' : 'island_open_spotify') }, m.src === 'lyre' ? 'Lyre' : 'Spotify'),
+            C.bars && bars(5, m.playing)),
           h('div', { class: 'ctl' },
-            h('button', { title: 'Previous', onclick: () => control('prev') }, svg('prev')),
-            h('button', { class: 'play', title: m.playing ? 'Pause' : 'Play', onclick: () => control('toggle') }, svg(m.playing ? 'pause' : 'play')),
-            h('button', { title: 'Next', onclick: () => control('next') }, svg('next'))))),
-      h('div', { class: 'prog' }, h('span', {}, fmt(pos)), progress(pos, m.dur, f => control('seek', f * m.dur)), h('span', {}, fmt(m.dur))));
+            h('button', { title: 'Previous', 'aria-label': 'Previous', onclick: () => control('prev') }, svg('prev')),
+            h('button', { class: 'play', title: m.playing ? 'Pause' : 'Play', 'aria-label': m.playing ? 'Pause' : 'Play', onclick: () => control('toggle') }, svg(m.playing ? 'pause' : 'play')),
+            h('button', { title: 'Next', 'aria-label': 'Next', onclick: () => control('next') }, svg('next'))))),
+      h('div', { class: 'prog' }, dyn('span', 'pos'), progress('fill', f => { const c = current(); if (c?.dur) control('seek', f * c.dur); }), h('span', {}, fmt(m.dur))));
   }
 
   function calView() {
@@ -241,66 +245,120 @@ function island() {
       if (i >= 35 && first + days <= 35) break;
       cells.push(h('i', { class: !inM ? 'out' : y === now.getFullYear() && mo === now.getMonth() && d === now.getDate() ? 'today' : null }, inM ? d : d < 1 ? prevDays + d : d - days));
     }
-    const left = tLeft(), run = !!T.end;
+    const run = !!T.end;
     const setT = s => { T.total = T.left = s; T.end = 0; T.done = false; render(); };
     return h('div', { class: 'view cal' },
       h('div', {},
         h('div', { class: 'cal-head' }, h('span', {}, M.toLocaleDateString([], { month: 'long', year: 'numeric' })),
-          h('button', { class: 'ib', title: 'Previous month', onclick: () => { S.month = new Date(y, mo - 1, 1); render(); } }, svg('left')),
-          h('button', { class: 'ib', title: 'Next month', onclick: () => { S.month = new Date(y, mo + 1, 1); render(); } }, svg('right'))),
+          h('button', { class: 'ib', title: 'Previous month', 'aria-label': 'Previous month', onclick: () => { S.month = new Date(y, mo - 1, 1); render(); } }, svg('left')),
+          h('button', { class: 'ib', title: 'Next month', 'aria-label': 'Next month', onclick: () => { S.month = new Date(y, mo + 1, 1); render(); } }, svg('right'))),
         h('div', { class: 'days' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => h('span', { class: 'dn' }, d)), cells)),
       h('div', { class: `timer${T.done ? ' done' : ''}` },
-        h('div', { class: 'big' }, fmt(Math.ceil(left))),
+        dyn('div', 'timer', { class: 'big' }),
         h('div', { class: 'row' },
           h('button', { class: 'chip pri', onclick: () => { if (run) { T.left = tLeft(); T.end = 0; } else if (T.left > 0) { T.end = Date.now() + T.left * 1000; T.done = false; } render(); } }, run ? 'Pause' : 'Start'),
           h('button', { class: 'chip', onclick: () => setT(T.total) }, 'Reset')),
         h('div', { class: 'presets' }, [5, 15, 25, 50].map(n => h('button', { onclick: () => setT(n * 60) }, `${n}m`)))));
   }
 
+  // ---------- volume: the playing music (Lyre's own volume, or Spotify in the Windows mixer) and the whole PC ----------
+  const musicVol = () => { const m = current(); return m?.src === 'lyre' ? m.vol ?? null : m?.src === 'spotify' ? m.volume ?? null : null; };
+  function setMusicVol(v) {
+    const m = current(); if (!m) return;
+    if (m.src === 'lyre') { m.vol = v; emit('island-cmd', { a: 'vol', v }); }
+    else { m.volume = v; invoke('set_spotify_volume', { v }).catch(() => {}); }
+    fill(panel);
+  }
+  function setSysVol(v) { S.stats.volume = lastVol = v; fill(panel); invoke('set_volume', { v }).catch(() => {}); }
+  function slider(d, label, get, set) {
+    const drag = v => { dragging = v; size(...sizeNow()); };
+    return h('div', { class: 'slide' }, h('span', { class: 'ell' }, label),
+      dyn('input', d, { type: 'range', class: 'vol', min: 0, max: 100, step: 1, 'aria-label': `${label} volume`,
+        oninput: e => set(+e.target.value), onpointerdown: () => drag(true), onpointerup: () => drag(false), onlostpointercapture: () => drag(false),
+        onwheel: e => { e.preventDefault(); set(clamp((get() ?? 0) + (e.deltaY < 0 ? 2 : -2), 0, 100)); } }),
+      dyn('span', d + 'n', { class: 'n' }));
+  }
   function ctlView() {
-    const vol = S.stats.volume, modes = ['fixed', 'smart', 'peek'];
-    const volIn = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: vol ?? 0, style: `--p:${vol ?? 0}%`, 'aria-label': 'Volume',
-      oninput: e => setVol(+e.target.value), onpointerdown: () => { dragging = true; }, onpointerup: () => { dragging = false; }, onlostpointercapture: () => { dragging = false; },
-      onwheel: e => { e.preventDefault(); setVol(clamp((S.stats.volume ?? 0) + (e.deltaY < 0 ? 2 : -2), 0, 100)); } });
+    const m = current(), modes = ['fixed', 'smart', 'peek'];
     return h('div', { class: 'view' },
       h('div', { class: 'tiles' },
-        h('button', { class: 'tile', onclick: () => { save({ mode: modes[(modes.indexOf(C.mode) + 1) % 3] }); render(); } }, svg('notch'), h('span', {}, h('b', {}, 'Notch mode'), h('small', {}, cap(C.mode)))),
-        h('button', { class: `tile${C.theme === 'light' ? '' : ' off'}`, onclick: () => { save({ theme: C.theme === 'light' ? 'dark' : 'light' }); applyLook(); render(); } }, svg(C.theme === 'light' ? 'sun' : 'moon'), h('span', {}, h('b', {}, 'Theme'), h('small', {}, cap(C.theme)))),
+        h('button', { class: 'tile', onclick: () => save({ mode: modes[(modes.indexOf(C.mode) + 1) % 3] }) }, svg('notch'), h('span', {}, h('b', {}, 'Notch mode'), h('small', {}, cap(C.mode)))),
+        h('button', { class: `tile${C.theme === 'light' ? '' : ' off'}`, onclick: () => save({ theme: C.theme === 'light' ? 'dark' : 'light' }) }, svg(C.theme === 'light' ? 'sun' : 'moon'), h('span', {}, h('b', {}, 'Theme'), h('small', {}, cap(C.theme)))),
         h('button', { class: 'tile off', onclick: () => invoke('island_open_lyre') }, svg('music'), h('span', {}, h('b', {}, 'Lyre'), h('small', {}, S.lyre?.playing ? 'Playing' : 'Open'))),
         h('button', { class: 'tile off', onclick: () => invoke('island_open_spotify') }, svg('open'), h('span', {}, h('b', {}, 'Spotify'), h('small', {}, S.sp ? (S.sp.playing ? 'Playing' : 'Paused') : 'Open')))),
-      vol != null && h('div', { class: 'slide' }, svg('vol'), volIn, h('span', { class: 'vol-n' }, `${vol}%`)));
+      musicVol() != null && slider('mvol', m.src === 'lyre' ? 'Lyre' : 'Spotify', musicVol, setMusicVol),
+      S.stats.volume != null && slider('svol', 'System', () => S.stats.volume, setSysVol));
   }
-  // moves the slider in place (rebuilding the panel mid-drag would drop the slider out from under the mouse)
-  function showVol(v) { const el = panel.querySelector('.vol'); if (!el) return; if (+el.value !== v) el.value = v; el.style.setProperty('--p', v + '%'); panel.querySelector('.vol-n').textContent = v + '%'; }
-  function setVol(v) { S.stats.volume = lastVol = v; showVol(v); invoke('set_volume', { v }).catch(() => {}); }
 
+  // fills the parts that change every tick
+  function fill(root) {
+    const m = current();
+    for (const el of root.querySelectorAll('[data-d]')) {
+      const d = el.dataset.d;
+      if (d === 'clock') el.textContent = clock();
+      else if (d === 'timer') el.textContent = fmt(Math.ceil(tLeft()));
+      else if (d === 'pos') el.textContent = fmt(posOf(m));
+      else if (d === 'fill') el.style.width = `${m?.dur ? clamp(posOf(m) / m.dur, 0, 1) * 100 : 0}%`;
+      else if (d === 'hud') el.style.width = `${S.stats.volume ?? 0}%`;
+      else if (d === 'hudn') el.textContent = `${S.stats.volume ?? 0}%`;
+      else if (d === 'mvol' || d === 'svol') {
+        const v = (d === 'mvol' ? musicVol() : S.stats.volume) ?? 0;
+        if (!(dragging && document.activeElement === el) && +el.value !== v) el.value = v;
+        el.style.setProperty('--p', el.value + '%');
+      } else if (d === 'mvoln' || d === 'svoln') el.textContent = `${(d === 'mvoln' ? musicVol() : S.stats.volume) ?? 0}%`;
+    }
+  }
+  // swaps in freshly built content only when it differs from what's shown
+  const shown = new WeakMap();
+  function put(box, kids) {
+    const tmp = h('div', {}, kids), html = tmp.innerHTML;
+    if (shown.get(box) !== html) { shown.set(box, html); box.replaceChildren(...tmp.childNodes); }
+    fill(box);
+  }
+  const isVisible = () => C.mode === 'fixed' || S.open || S.hover || S.hud > Date.now() || (C.mode === 'smart' && !!(current()?.playing || T.end || T.done));
+  const sizeNow = () => S.open ? [...SIZES[S.tab], false] : [Math.max(row.offsetWidth, 120), 32, !isVisible()];
   function render() {
     applyLook();
-    const m = current();
-    const visible = C.mode === 'fixed' || S.open || S.hover || S.hud > Date.now() || (C.mode === 'smart' && (m?.playing || T.end || T.done));
     isl.classList.toggle('open', S.open);
-    isl.classList.toggle('hidden', !visible);
-    row.replaceChildren(...pillRow().flat().filter(Boolean));
+    isl.classList.toggle('hidden', !isVisible());
+    put(row, pillRow().flat().filter(Boolean));
     if (S.open) {
-      const [w, ht] = SIZES[S.tab];
-      panel.style.width = w + 'px';
-      panel.replaceChildren(head(), { music: musicView, cal: calView, ctl: ctlView }[S.tab]());
-      size(w, ht);
-    } else {
-      size(Math.max(row.offsetWidth, 120), 32, visible ? 32 : 6);
+      panel.style.width = SIZES[S.tab][0] + 'px';
+      put(panel, [head(), { music: musicView, cal: calView, ctl: ctlView }[S.tab]()]);
     }
+    size(...sizeNow());
   }
   // redraws that nobody asked for wait while a mouse button is down, so they can't swallow a click
   let down = false;
   addEventListener('pointerdown', () => { down = true; }, true);
   addEventListener('pointerup', () => setTimeout(() => { down = false; }), true);
   function soft() { if (!down) render(); }
-  setInterval(() => { if (!S.open || S.tab === 'cal' && T.end || S.tab === 'music' && current()?.playing) soft(); }, 500); // clock, widgets, progress
+  setInterval(soft, 500); // clock, widgets, progress
 
-  async function show() { if (!C.on) return win?.hide(); if (win && !(await win.isVisible())) win.show(); render(); }
+  // ---------- visualizer: the bars follow how loud the playing app (Lyre or Spotify) is right now ----------
+  const lv = [0, 0, 0, 0, 0], hist = [];
+  let busy = false, lo = 1, hi = 0;
+  setInterval(async () => {
+    const groups = document.querySelectorAll('.bars:not(.paused)');
+    if (!groups.length || busy) return;
+    busy = true;
+    let l; try { l = await invoke('audio_levels', { src: current()?.src || 'lyre' }); } catch { l = [0, 0, 0]; } finally { busy = false; }
+    const [p, L, R] = l;
+    // scale to this song's own quiet and loud moments (they adapt within a few seconds), so the bars
+    // move as much at 15% volume as at 100%, and loud, evenly mastered songs still show their beat
+    hi = Math.max(p, hi * .99); lo = Math.min(p, lo * 1.01 + 1e-5); // relative steps: works the same for quiet and loud music
+    const norm = x => p < .001 ? 0 : clamp((x - lo) / Math.max(hi - lo, hi * .1), 0, 1); // .001: silence
+    hist.unshift(norm(p)); hist.length = 5;
+    const now = [norm(L), hist[2] ?? 0, hist[0], hist[4] ?? 0, norm(R)]; // left, a moment ago, now, a little longer ago, right
+    now.forEach((v, i) => { lv[i] = Math.max(v, lv[i] * .75); }); // jumps up fast, falls back smoothly
+    for (const g of groups) g.querySelectorAll('i').forEach((e, i) => { e.style.height = `${Math.round(15 + 85 * lv[(i + (g.children.length === 4 ? 1 : 0)) % 5])}%`; });
+  }, 50);
+
+  async function show() { if (!C.on) return win?.hide(); if (win && !(await win.isVisible())) await win.show(); render(); }
   listen('island-settings', c => {
     const old = C; C = { ...DEF, ...c };
     if (old.city !== C.city || old.unit !== C.unit || old.weather !== C.weather) weather();
+    if (S.open && !tabs().includes(S.tab)) S.tab = 'music';
     show();
   });
   show();
@@ -354,7 +412,7 @@ function settingsPage() {
       h('h4', {}, 'Now playing'),
       seg('source', 'Music from', 'The island shows whichever of these is playing.', [['both', 'Lyre & Spotify'], ['lyre', 'Lyre only'], ['spotify', 'Spotify only']]),
       toggle('pillArt', 'Album cover in the notch', 'While a song plays.'),
-      toggle('bars', 'Playing animation', 'The little moving bars beside the clock.'),
+      toggle('bars', 'Visualizer', 'Bars that move with the music, beside the clock and on the music card.'),
       h('small', { class: 'mute', style: 'display:block;padding:6px 4px' }, 'Spotify: works with the Spotify app for Windows (desktop or Microsoft Store), no sign-in needed. Spotify in a web browser isn\'t shown.')]],
     modules: ['Modules', 'puzzle', () => [
       h('h4', {}, 'Weather'),

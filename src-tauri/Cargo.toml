@@ -1,6 +1,6 @@
 [package]
 name = "lyre"
-version = "1.0.3"
+version = "1.0.4"
 description = "Lyre: local music player"
 edition = "2021"
 
@@ -31,6 +31,6 @@ tauri-plugin-process = "2"
 # the island: Spotify's song (media controls), system volume, CPU / RAM / disk / battery
 windows = { version = "0.62", features = [
   "Foundation_Collections", "Media_Control", "Storage_Streams",
-  "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Power",
+  "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Power",
   "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Storage_FileSystem",
 ] }

@@ -2,8 +2,8 @@
   --bg: rgba(0, 0, 0, .94); --fg: #f5f5f7; --mute: rgba(245, 245, 247, .55); --line: rgba(255, 255, 255, .1);
   --tile: rgba(255, 255, 255, .09); --tile-on: #f2f2f4; --tile-on-fg: #111; --acc: #1ed760;
   --spring: cubic-bezier(.32, 1.4, .5, 1);
-  /* damped spring: overshoots ~23% of the change, then settles with a little wobble */
-  --wobble: linear(0, 0.035, 0.127, 0.258, 0.412, 0.573, 0.73, 0.872, 0.994, 1.091, 1.162, 1.208, 1.23, 1.232, 1.219, 1.194, 1.16, 1.124, 1.086, 1.05, 1.019, 0.992, 0.972, 0.958, 0.949, 0.946, 0.946, 0.951, 0.957, 0.966, 0.974, 0.983, 0.991, 0.998, 1.004, 1.008, 1.011, 1.012, 1.013, 1.012, 1); --ease: cubic-bezier(.3, .7, .2, 1);
+  /* damped spring: overshoots ~12% of the change once, then settles (about a second) */
+  --wobble: linear(0, 0.035, 0.125, 0.25, 0.391, 0.536, 0.673, 0.796, 0.9, 0.983, 1.046, 1.088, 1.114, 1.125, 1.125, 1.117, 1.103, 1.086, 1.067, 1.049, 1.033, 1.019, 1.007, 0.998, 0.991, 0.987, 0.985, 0.984, 0.985, 0.986, 1); --ease: cubic-bezier(.3, .7, .2, 1);
   font: 12px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--fg);
   -webkit-user-select: none; user-select: none;
 }
@@ -18,7 +18,9 @@ svg { width: 14px; height: 14px; fill: currentColor; flex: none; display: block;
 
 /* ============ the island ============ */
 #isl { position: absolute; top: 0; left: 50%; width: var(--w, 200px); height: var(--h, 32px); transform: translateX(-50%);
-  transition: width .75s var(--wobble), height .75s var(--wobble), transform .35s var(--ease); }
+  transition: width .4s var(--ease), height .4s var(--ease), transform .35s var(--ease); }
+/* the wobble plays only while it opens (.settled is added once it has) */
+#isl.open:not(.settled) { transition: width .9s var(--wobble), height .9s var(--wobble), transform .35s var(--ease); }
 #isl.hidden { transform: translate(-50%, calc(5px - 100%)); }
 #shape { position: absolute; inset: 0; background: var(--bg); border-radius: 0 0 var(--r, 14px) var(--r, 14px); overflow: hidden; transition: border-radius .4s var(--ease); }
 /* the curved "ears" that join the island to the top edge of the screen */
@@ -28,12 +30,13 @@ svg { width: 14px; height: 14px; fill: currentColor; flex: none; display: block;
 
 #pill, #panel { position: absolute; top: 0; left: 50%; transform: translateX(-50%); transition: opacity .25s var(--ease); }
 #pill { height: 32px; display: flex; align-items: center; }
-#panel { opacity: 0; pointer-events: none; transform: translateX(-50%) scale(.92); transform-origin: 50% 0; transition: opacity .25s var(--ease), transform .75s var(--wobble); }
+#panel { opacity: 0; pointer-events: none; transform: translateX(-50%) scale(.96); transform-origin: 50% 0; transition: opacity .25s var(--ease), transform .35s var(--ease); }
 #isl.open #pill { opacity: 0; pointer-events: none; }
 #isl.open #panel { opacity: 1; pointer-events: auto; transform: translateX(-50%) scale(1); }
-@media (prefers-reduced-motion: reduce) { #isl, #panel { transition-timing-function: ease !important; transition-duration: .2s !important; } }
+@media (prefers-reduced-motion: reduce) { #isl, #isl.open:not(.settled), #panel { transition-timing-function: ease !important; transition-duration: .2s !important; } }
 #row { width: max-content; display: flex; align-items: center; gap: 14px; padding: 0 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .side { display: flex; align-items: center; gap: 10px; }
+.side:empty { display: none; }
 .clock { font-weight: 600; letter-spacing: .02em; }
 .w { display: flex; align-items: center; gap: 4px; }
 .w b { font-weight: 600; font-size: 9.5px; letter-spacing: .04em; color: var(--mute); }
@@ -44,10 +47,12 @@ svg { width: 14px; height: 14px; fill: currentColor; flex: none; display: block;
 .batt.low i { background: #ff453a; } .batt.chg i { background: #30d158; }
 .mini-art { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; background: var(--tile); }
 .bars { display: flex; gap: 2px; align-items: center; height: 14px; }
-.bars i { width: 2.5px; height: 30%; border-radius: 2px; background: var(--acc); animation: bar 1s var(--ease) infinite alternate; }
-.bars i:nth-child(2) { animation-delay: -.3s; } .bars i:nth-child(3) { animation-delay: -.7s; } .bars i:nth-child(4) { animation-delay: -.5s; }
-.bars.paused i { animation: none; height: 25%; background: var(--mute); }
-@keyframes bar { to { height: 100%; } }
+.bars i { width: 2.5px; height: 18%; border-radius: 2px; background: var(--acc); transition: height .06s linear; }
+.bars.paused i { height: 18% !important; background: var(--mute); }
+.src-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.src-row .src { margin-top: 0; }
+.src-row .bars { height: 12px; }
+.n { display: inline-block; min-width: 3.4ch; text-align: right; font-variant-numeric: tabular-nums; }
 .hud { display: flex; align-items: center; gap: 10px; }
 .hud .track { width: 150px; }
 
@@ -109,7 +114,7 @@ svg { width: 14px; height: 14px; fill: currentColor; flex: none; display: block;
 .tile svg { width: 16px; height: 16px; }
 .tile b { display: block; font-weight: 600; }
 .tile small { display: block; opacity: .6; font-size: 10.5px; }
-.slide { display: grid; grid-template-columns: 18px 1fr 34px; gap: 10px; align-items: center; margin-top: 12px; color: var(--mute); font-size: 11px; }
+.slide { display: grid; grid-template-columns: 52px 1fr 36px; gap: 10px; align-items: center; margin-top: 10px; color: var(--mute); font-size: 11px; font-weight: 600; }
 .slide span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .vol { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; margin: 0; border-radius: 6px; cursor: pointer; outline: none;
   background: linear-gradient(var(--fg), var(--fg)) 0 / var(--p, 0%) 100% no-repeat, var(--line); }

@@ -1,13 +1,25 @@
 //! The island: a small always-on-top window at the top of the screen (ui/island.html).
 //! Lyre's own song comes from the main window as events; Spotify is read through Windows' media controls.
+//!
+//! The window never changes size (resizing it mid-animation made the island jump and flicker).
+//! It's a fixed see-through strip at the top of the screen that lets clicks through everywhere
+//! except over the island itself: the page reports where the island is (`island_hit`) and a
+//! small thread switches click-through on and off as the mouse moves in and out of it.
 use serde::Serialize;
+use std::sync::Mutex;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+/// The island window's size in CSS pixels: room for the biggest panel plus its wobble.
+const WIN_W: f64 = 600.0;
+const WIN_H: f64 = 320.0;
+/// Where the island is inside the window (x, y, width, height in CSS pixels).
+static HIT: Mutex<(f64, f64, f64, f64)> = Mutex::new((0.0, 0.0, 0.0, 0.0));
 
 /// Creates the island window without taking the focus from Lyre; the page hides it if the island is switched off.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let w = WebviewWindowBuilder::new(app, "island", WebviewUrl::App("island.html".into()))
         .title("Lyre island")
-        .inner_size(220.0, 34.0)
+        .inner_size(WIN_W, WIN_H)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -17,22 +29,43 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .maximizable(false)
         .focused(false)
         .build()?;
-    let _ = place(&w, 220.0, 32.0);
+    let _ = place(&w);
+    let _ = w.set_ignore_cursor_events(true);
+    std::thread::spawn(move || hit_test(w));
     Ok(())
 }
 
-fn place(window: &WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+/// Pins the window to the top centre of its screen.
+fn place(window: &WebviewWindow) -> Result<(), String> {
     let m = window.current_monitor().ok().flatten().or_else(|| window.primary_monitor().ok().flatten()).ok_or("no screen")?;
     let k = m.scale_factor();
-    window.set_size(LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
-    let x = m.position().x + ((m.size().width as f64 - width * k) / 2.0).round() as i32;
+    window.set_size(LogicalSize::new(WIN_W, WIN_H)).map_err(|e| e.to_string())?;
+    let x = m.position().x + ((m.size().width as f64 - WIN_W * k) / 2.0).round() as i32;
     window.set_position(PhysicalPosition::new(x, m.position().y)).map_err(|e| e.to_string())
 }
 
-/// Sizes the island window and pins it to the top centre of its screen (sizes in CSS pixels).
+/// Lets the mouse reach the island only while it's over the island (about 30 checks a second).
+fn hit_test(w: WebviewWindow) {
+    let mut catching = false;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        if w.app_handle().get_webview_window("island").is_none() {
+            return; // closed
+        }
+        let (Ok(c), Ok(p), Ok(k)) = (w.cursor_position(), w.inner_position(), w.scale_factor()) else { continue };
+        let (x, y) = ((c.x - p.x as f64) / k, (c.y - p.y as f64) / k);
+        let (hx, hy, hw, hh) = *HIT.lock().unwrap();
+        let inside = x >= hx && x < hx + hw && y >= hy && y < hy + hh;
+        if inside != catching && w.set_ignore_cursor_events(!inside).is_ok() {
+            catching = inside;
+        }
+    }
+}
+
+/// Where the island is drawn right now (CSS pixels inside the island window).
 #[tauri::command]
-pub fn island_fit(window: WebviewWindow, width: f64, height: f64) -> Result<(), String> {
-    place(&window, width, height)
+pub fn island_hit(x: f64, y: f64, w: f64, h: f64) {
+    *HIT.lock().unwrap() = (x, y, w, h);
 }
 
 /// Opens (or focuses) the island settings window.
@@ -79,6 +112,8 @@ pub struct Spotify {
     /// seconds
     pos: f64,
     dur: f64,
+    /// Spotify's own volume in the Windows volume mixer, 0-100 (None while Spotify has no sound session)
+    volume: Option<u32>,
 }
 
 /// Percentages; None where this PC doesn't have it (no battery) or it couldn't be read.
@@ -99,6 +134,19 @@ pub async fn island_stats() -> Stats {
     return win::stats();
     #[cfg(not(windows))]
     Stats::default()
+}
+
+/// How loud the music is right now: [overall, left, right] peaks, 0-1, for the visualizer.
+/// src "lyre" or "spotify": only that app's sound counts, on whichever output device it plays.
+#[tauri::command]
+pub async fn audio_levels(src: String) -> [f32; 3] {
+    #[cfg(windows)]
+    return win::levels(&src).unwrap_or_default();
+    #[cfg(not(windows))]
+    {
+        let _ = src;
+        [0.0; 3]
+    }
 }
 
 /// The Spotify song's cover as a data: URL.
@@ -128,22 +176,36 @@ pub async fn set_volume(v: u32) -> Result<(), String> {
     Err(format!("{v}: volume needs Windows"))
 }
 
+/// Spotify's volume in the Windows volume mixer, 0-100.
+#[tauri::command]
+pub async fn set_spotify_volume(v: u32) -> Result<(), String> {
+    #[cfg(windows)]
+    return win::set_spotify_volume(v).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    Err(format!("{v}: volume needs Windows"))
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
     use base64::Engine;
-    use std::sync::Mutex;
-    use windows::core::Result;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+    use windows::core::{Interface, Result};
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Sessions,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     };
     use windows::Storage::Streams::DataReader;
-    use windows::Win32::Foundation::FILETIME;
-    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::Foundation::{CloseHandle, E_FAIL, FILETIME};
+    use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
+    use windows::Win32::Media::Audio::{
+        eConsole, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    };
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows::Win32::System::Threading::GetSystemTimes;
@@ -151,6 +213,15 @@ mod win {
     /// (idle, total) at the last reading; CPU use is the change since then.
     static CPU_LAST: Mutex<(u64, u64)> = Mutex::new((0, 0));
     const TICKS: f64 = 10_000_000.0; // TimeSpan / FILETIME units per second
+
+    thread_local! {
+        /// The music's level meters, looked up again every couple of seconds (songs start, devices change).
+        static METERS: RefCell<Option<(Instant, String, Vec<IAudioMeterInformation>)>> = const { RefCell::new(None) };
+    }
+
+    fn fail() -> windows::core::Error {
+        windows::core::Error::from_hresult(E_FAIL)
+    }
 
     fn ft(f: FILETIME) -> u64 {
         (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64
@@ -167,16 +238,82 @@ mod win {
         (!first && dt > 0).then(|| 100 - (di * 100 / dt).min(100) as u32)
     }
 
-    fn endpoint() -> Result<IAudioEndpointVolume> {
+    fn devices() -> Result<IMMDeviceEnumerator> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED); // already-initialised threads just say so
-            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
         }
     }
 
+    /// The default speakers / headphones.
+    fn speakers() -> Result<IMMDevice> {
+        unsafe { devices()?.GetDefaultAudioEndpoint(eRender, eConsole) }
+    }
+
+    /// Every sound session on every output device (apps can play on a device that isn't the default).
+    fn all_sessions() -> Result<Vec<IAudioSessionControl2>> {
+        let list = unsafe { devices()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)? };
+        let mut out = vec![];
+        for d in 0..unsafe { list.GetCount()? } {
+            let Ok(mgr) = (unsafe { list.Item(d).and_then(|dev| dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) }) else { continue };
+            let Ok(e) = (unsafe { mgr.GetSessionEnumerator() }) else { continue };
+            for i in 0..unsafe { e.GetCount().unwrap_or(0) } {
+                if let Ok(s) = unsafe { e.GetSession(i) }.and_then(|s| s.cast::<IAudioSessionControl2>()) {
+                    out.push(s);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// process id -> parent process id
+    fn parents() -> HashMap<u32, u32> {
+        let mut map = HashMap::new();
+        unsafe {
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return map };
+            let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut ok = Process32FirstW(snap, &mut e).is_ok();
+            while ok {
+                map.insert(e.th32ProcessID, e.th32ParentProcessID);
+                ok = Process32NextW(snap, &mut e).is_ok();
+            }
+            let _ = CloseHandle(snap);
+        }
+        map
+    }
+
+    /// The sound sessions of Lyre (its WebView2 helper processes are started by this one) or of Spotify.
+    fn music_sessions(src: &str) -> Result<Vec<IAudioSessionControl2>> {
+        let all = all_sessions()?;
+        if src == "spotify" {
+            return Ok(all
+                .into_iter()
+                .filter(|s| {
+                    let Ok(id) = (unsafe { s.GetSessionIdentifier() }) else { return false };
+                    let name = unsafe { id.to_string() }.unwrap_or_default().to_lowercase();
+                    unsafe { CoTaskMemFree(Some(id.0 as _)) };
+                    name.contains("spotify.exe") // the id holds the program's path
+                })
+                .collect());
+        }
+        let (map, me) = (parents(), std::process::id());
+        let ours = |mut p: u32| {
+            for _ in 0..8 {
+                if p == me {
+                    return true;
+                }
+                match map.get(&p) {
+                    Some(&q) if q != 0 && q != p => p = q,
+                    _ => return false,
+                }
+            }
+            false
+        };
+        Ok(all.into_iter().filter(|s| unsafe { s.GetProcessId() }.map(|p| p != 0 && ours(p)).unwrap_or(false)).collect())
+    }
+
     pub fn set_volume(v: u32) -> Result<()> {
-        let e = endpoint()?;
+        let e: IAudioEndpointVolume = unsafe { speakers()?.Activate(CLSCTX_ALL, None)? };
         unsafe {
             e.SetMute(false, std::ptr::null())?;
             e.SetMasterVolumeLevelScalar(v.min(100) as f32 / 100.0, std::ptr::null())
@@ -184,8 +321,55 @@ mod win {
     }
 
     fn volume() -> Option<u32> {
-        let e = endpoint().ok()?;
+        let e: IAudioEndpointVolume = unsafe { speakers().ok()?.Activate(CLSCTX_ALL, None).ok()? };
         unsafe { Some(if e.GetMute().ok()?.as_bool() { 0 } else { (e.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as u32 }) }
+    }
+
+    pub fn levels(src: &str) -> Result<[f32; 3]> {
+        METERS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.as_ref().is_none_or(|(t, s, _)| s != src || t.elapsed() > Duration::from_secs(2)) {
+                let meters = music_sessions(src)?.into_iter().filter_map(|s| s.cast().ok()).collect();
+                *m = Some((Instant::now(), src.to_string(), meters));
+            }
+            let mut out = [0f32; 3];
+            for meter in &m.as_ref().unwrap().2 {
+                unsafe {
+                    let Ok(peak) = meter.GetPeakValue() else { continue };
+                    let mut ch = vec![0f32; meter.GetMeteringChannelCount().unwrap_or(0) as usize];
+                    if ch.is_empty() || meter.GetChannelsPeakValues(&mut ch).is_err() {
+                        ch = vec![peak];
+                    }
+                    out[0] = out[0].max(peak);
+                    out[1] = out[1].max(ch[0]);
+                    out[2] = out[2].max(*ch.get(1).unwrap_or(&ch[0]));
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    fn spotify_volumes() -> Result<Vec<ISimpleAudioVolume>> {
+        Ok(music_sessions("spotify")?.into_iter().filter_map(|s| s.cast().ok()).collect())
+    }
+
+    fn spotify_volume() -> Option<u32> {
+        let v = spotify_volumes().ok()?.into_iter().next()?;
+        unsafe { Some(if v.GetMute().ok()?.as_bool() { 0 } else { (v.GetMasterVolume().ok()? * 100.0).round() as u32 }) }
+    }
+
+    pub fn set_spotify_volume(v: u32) -> Result<()> {
+        let all = spotify_volumes()?;
+        if all.is_empty() {
+            return Err(fail());
+        }
+        for s in all {
+            unsafe {
+                s.SetMute(false, std::ptr::null())?;
+                s.SetMasterVolume(v.min(100) as f32 / 100.0, std::ptr::null())?;
+            }
+        }
+        Ok(())
     }
 
     /// Spotify's media session: the desktop app ("Spotify.exe") or the Microsoft Store one ("SpotifyAB.SpotifyMusic_...").
@@ -210,11 +394,18 @@ mod win {
             }
         }
         let dur = t.EndTime()?.Duration as f64 / TICKS;
-        Ok(Some(Spotify { title: p.Title()?.to_string(), artist: p.Artist()?.to_string(), playing, pos: pos.min(dur.max(pos)), dur }))
+        Ok(Some(Spotify {
+            title: p.Title()?.to_string(),
+            artist: p.Artist()?.to_string(),
+            playing,
+            pos: if dur > 0.0 { pos.min(dur) } else { pos },
+            dur,
+            volume: spotify_volume(),
+        }))
     }
 
     pub fn art() -> Result<String> {
-        let s = session()?.ok_or_else(|| windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))?;
+        let s = session()?.ok_or_else(fail)?;
         let stream = s.TryGetMediaPropertiesAsync()?.join()?.Thumbnail()?.OpenReadAsync()?.join()?;
         let n = stream.Size()? as u32;
         let r = DataReader::CreateDataReader(&stream)?;
@@ -226,7 +417,7 @@ mod win {
     }
 
     pub fn control(action: &str, pos: f64) -> Result<()> {
-        let Some(s) = session()? else { return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL)) };
+        let s = session()?.ok_or_else(fail)?;
         match action {
             "toggle" => s.TryTogglePlayPauseAsync()?.join()?,
             "next" => s.TrySkipNextAsync()?.join()?,
