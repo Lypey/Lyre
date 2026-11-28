@@ -39,7 +39,6 @@ const P = {
   music: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3z', cal: 'M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zM5 9h14v11H5z',
   grid: 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z', vol: 'M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
   gear: 'M19.1 12.9a7 7 0 0 0 0-1.8l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7 7 0 0 0-1.6-.9l-.4-2.5a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.5a7 7 0 0 0-1.6.9l-2.4-1a.5.5 0 0 0-.6.2L2.7 8.9a.5.5 0 0 0 .1.6l2 1.6a7 7 0 0 0 0 1.8l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3c.1.2.4.3.6.2l2.4-1c.5.4 1 .7 1.6.9l.4 2.5c0 .2.2.4.5.4h3.8c.2 0 .4-.2.5-.4l.4-2.5a7 7 0 0 0 1.6-.9l2.4 1c.2.1.5 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z',
-  close: 'M6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
   left: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z', right: 'M8.6 7.4 10 6l6 6-6 6-1.4-1.4 4.6-4.6z',
   sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM1 11h3v2H1zm19 0h3v2h-3zM4.2 2.8l2.1 2.1-1.4 1.4-2.1-2.1zm14.9 14.9 2.1 2.1-1.4 1.4-2.1-2.1zM2.8 19.8l2.1-2.1 1.4 1.4-2.1 2.1zM17.7 4.9l2.1-2.1 1.4 1.4-2.1 2.1z',
   moon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z', cloud: 'M19 18H7a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 19 18z',
@@ -89,7 +88,7 @@ function island() {
     if (m?.playing) S.last = m.src;
     if (key && songKey && key !== songKey && C.songPeek && !S.open && !S.hover) peek('music', 4000);
     songKey = key;
-    soft();
+    if (!(S.open && S.tab === 'ctl')) soft(); // the controls panel only changes when you use it
   }
   listen('lyre-now', p => { S.lyre = p && { ...p, src: 'lyre', at: Date.now() }; onMusic(); });
 
@@ -108,6 +107,7 @@ function island() {
     S.stats = st;
     if (st.volume != null && lastVol != null && st.volume !== lastVol && C.hud && !S.open && !dragging) { S.hud = Date.now() + 1600; render(); setTimeout(render, 1650); }
     lastVol = st.volume;
+    if (S.open && S.tab === 'ctl' && !dragging && st.volume != null) showVol(st.volume);
     const sp = st.spotify;
     S.sp = sp && sp.title ? { ...sp, src: 'spotify', at: Date.now(), art: S.spArt } : null;
     const k = sp ? sp.title + '|' + sp.artist : '';
@@ -156,13 +156,15 @@ function island() {
   // the window grows before the island animates bigger and shrinks after it animates smaller;
   // winH < h when the island is tucked away (only a thin strip of window is left to catch the mouse)
   function size(w, h, winH = h) {
+    const pw = parseFloat(isl.style.getPropertyValue('--w')) || w, ph = parseFloat(isl.style.getPropertyValue('--h')) || h;
     isl.style.setProperty('--w', w + 'px'); isl.style.setProperty('--h', h + 'px');
     const W = w + 24, k = W + 'x' + winH; // + the two ears
     if (k === want) return; want = k;
     const tok = ++fitTok, fit = (a, b) => { curW = a; curH = b; invoke('island_fit', { width: a, height: b }).catch(() => {}); };
-    if (W >= curW && winH >= curH) return fit(W, winH);
-    fit(Math.max(W, curW), Math.max(winH, curH));
-    setTimeout(() => tok === fitTok && fit(W, winH), 520);
+    // the wobble overshoots by up to ~23% of the change: keep that much room until it settles (.75 s)
+    const roomW = Math.ceil(Math.abs(w - pw) * .25), roomH = winH === h ? Math.ceil(Math.abs(h - ph) * .25) : 0;
+    fit(Math.max(W + roomW, curW), Math.max(winH + roomH, curH));
+    setTimeout(() => tok === fitTok && fit(W, winH), 780);
   }
   let peekT;
   function peek(tab, ms) { clearTimeout(peekT); setOpen(true, tab); peekT = setTimeout(() => { if (!S.hover) setOpen(false); }, ms); }
@@ -257,22 +259,20 @@ function island() {
 
   function ctlView() {
     const vol = S.stats.volume, modes = ['fixed', 'smart', 'peek'];
-    const volBar = progress(vol ?? 0, 100, f => setVol(Math.round(f * 100)));
-    volBar.addEventListener('pointerdown', e => {
-      dragging = true; volBar.setPointerCapture(e.pointerId);
-      const mv = ev => { const r = volBar.getBoundingClientRect(); setVol(Math.round(clamp((ev.clientX - r.left) / r.width, 0, 1) * 100)); };
-      volBar.addEventListener('pointermove', mv);
-      volBar.addEventListener('pointerup', () => { dragging = false; volBar.removeEventListener('pointermove', mv); }, { once: true });
-    });
+    const volIn = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: vol ?? 0, style: `--p:${vol ?? 0}%`, 'aria-label': 'Volume',
+      oninput: e => setVol(+e.target.value), onpointerdown: () => { dragging = true; }, onpointerup: () => { dragging = false; }, onlostpointercapture: () => { dragging = false; },
+      onwheel: e => { e.preventDefault(); setVol(clamp((S.stats.volume ?? 0) + (e.deltaY < 0 ? 2 : -2), 0, 100)); } });
     return h('div', { class: 'view' },
       h('div', { class: 'tiles' },
         h('button', { class: 'tile', onclick: () => { save({ mode: modes[(modes.indexOf(C.mode) + 1) % 3] }); render(); } }, svg('notch'), h('span', {}, h('b', {}, 'Notch mode'), h('small', {}, cap(C.mode)))),
         h('button', { class: `tile${C.theme === 'light' ? '' : ' off'}`, onclick: () => { save({ theme: C.theme === 'light' ? 'dark' : 'light' }); applyLook(); render(); } }, svg(C.theme === 'light' ? 'sun' : 'moon'), h('span', {}, h('b', {}, 'Theme'), h('small', {}, cap(C.theme)))),
         h('button', { class: 'tile off', onclick: () => invoke('island_open_lyre') }, svg('music'), h('span', {}, h('b', {}, 'Lyre'), h('small', {}, S.lyre?.playing ? 'Playing' : 'Open'))),
         h('button', { class: 'tile off', onclick: () => invoke('island_open_spotify') }, svg('open'), h('span', {}, h('b', {}, 'Spotify'), h('small', {}, S.sp ? (S.sp.playing ? 'Playing' : 'Paused') : 'Open')))),
-      vol != null && h('div', { class: 'slide' }, svg('vol'), volBar, h('span', {}, `${vol}%`)));
+      vol != null && h('div', { class: 'slide' }, svg('vol'), volIn, h('span', { class: 'vol-n' }, `${vol}%`)));
   }
-  function setVol(v) { S.stats.volume = lastVol = v; render(); invoke('set_volume', { v }).catch(() => {}); }
+  // moves the slider in place (rebuilding the panel mid-drag would drop the slider out from under the mouse)
+  function showVol(v) { const el = panel.querySelector('.vol'); if (!el) return; if (+el.value !== v) el.value = v; el.style.setProperty('--p', v + '%'); panel.querySelector('.vol-n').textContent = v + '%'; }
+  function setVol(v) { S.stats.volume = lastVol = v; showVol(v); invoke('set_volume', { v }).catch(() => {}); }
 
   function render() {
     applyLook();
@@ -375,8 +375,6 @@ function settingsPage() {
   function draw() {
     const main = root.querySelector('main'), top = main?.scrollTop || 0;
     root.replaceChildren(
-      h('div', { class: 'bar', 'data-tauri-drag-region': true }, h('span', { 'data-tauri-drag-region': true }, 'Island settings'),
-        h('button', { class: 'ib', title: 'Close', 'aria-label': 'Close', onclick: () => win ? win.close() : window.close() }, svg('close'))),
       h('nav', {}, Object.entries(PAGES).map(([k, [name, ic]]) => h('button', { class: page === k ? 'on' : null, onclick: () => { page = k; draw(); } }, svg(ic), name))),
       h('main', {}, PAGES[page][2]()));
     root.querySelector('main').scrollTop = top;

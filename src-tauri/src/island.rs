@@ -36,8 +36,9 @@ pub fn island_fit(window: WebviewWindow, width: f64, height: f64) -> Result<(), 
 }
 
 /// Opens (or focuses) the island settings window.
+/// Async on purpose: building a window inside a sync command deadlocks on Windows (a frozen white window).
 #[tauri::command]
-pub fn island_settings(app: AppHandle) -> Result<(), String> {
+pub async fn island_settings(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("island-settings") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -47,8 +48,7 @@ pub fn island_settings(app: AppHandle) -> Result<(), String> {
         .title("Island settings · Lyre")
         .inner_size(760.0, 580.0)
         .min_inner_size(560.0, 440.0)
-        .decorations(false)
-        .transparent(true)
+        .theme(Some(tauri::Theme::Dark))
         .center()
         .build()
         .map(|_| ())

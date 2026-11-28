@@ -1,6 +1,6 @@
 [package]
 name = "lyre"
-version = "1.0.2"
+version = "1.0.3"
 description = "Lyre: local music player"
 edition = "2021"
 
