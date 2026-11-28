@@ -83,3 +83,4 @@ body.immersive #immersive::before{content:"";position:absolute;inset:0;pointer-e
 #imInfo h2{font-family:"Times New Roman",Georgia,serif;font-weight:400;font-size:clamp(24px,3vw,46px);text-shadow:0 2px 18px rgba(0,0,0,.6)}
 #imInfo .muted{text-transform:uppercase;letter-spacing:.16em;font-size:12px}
 .ln.on .syl.on{filter:drop-shadow(0 0 8px rgba(0,0,0,.9))}
+body.crate-mode #playBtn{border-radius:50%}

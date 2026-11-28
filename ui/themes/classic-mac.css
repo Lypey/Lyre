@@ -1,0 +1,88 @@
+/*
+  @name Classic Desktop
+  @author Lyre
+  @description Early-90s Mac style: platinum grey, striped title bars, one-pixel black lines
+  @mode light
+  @accent #3333cc
+  @text #000000
+  @preview repeating-linear-gradient(#000 0 1px,#fff 1px 2px) 0 0/100% 20px no-repeat,repeating-conic-gradient(#6b6bb5 0 25%,#8c8cd0 0 50%) 0 0/4px 4px
+*/
+:root{
+  color-scheme:light;
+  font-family:"ChicagoFLF","Chicago","Charcoal","Geneva","Segoe UI",sans-serif;
+  --r:0px; --glass-rgb:255,255,255; --dim-rgb:0,0,0; --dim-k:0; --blur:0px;
+  --line:#000; --muted:#555;
+  --stripes:repeating-linear-gradient(#000 0 1px,#fff 1px 2px);
+}
+body{font-size:13px;font-weight:600}
+
+/* the desktop: one soft periwinkle backdrop */
+#bg{background:radial-gradient(ellipse at 50% 40%,#8c8cd0,#6b6bb5 75%,#5a5aa3)}
+
+/* windows: white, black outline, hard drop shadow, a striped title bar */
+.glass{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid #000;border-radius:0;box-shadow:1px 1px 0 #000,2px 2px 0 #000}
+#library::before,#main::before{content:"";flex:none;height:19px;margin:-1px -1px 0;border-bottom:1px solid #000;
+  background:var(--stripes) 0 3px/100% 13px no-repeat,#fff;box-shadow:inset 26px 0 0 -6px #fff}
+#library{padding-top:0}
+#library::before{margin:0 -10px 10px}
+#player{background:#ddd}
+#titlebar .search,.search,.filter{background:#fff;border:1px solid #000;border-radius:0;box-shadow:inset 1px 1px 0 #888}
+
+/* buttons: rounded rectangles with a black line; the main one gets the thick default ring */
+.pill,dialog.modal button,.card-actions .ib{background:#fff;color:#000;border:1px solid #000;border-radius:6px;box-shadow:none}
+.pill:hover,dialog.modal button:hover{background:#000;color:#fff}
+.pill.accent{background:#fff;color:#000;box-shadow:0 0 0 2px #fff,0 0 0 4px #000}
+.pill.accent:hover{background:#000;color:#fff}
+.ib{border-radius:0}
+.ib:hover{background:#000;color:#fff}
+#playBtn,.big-play,.art-play{background:#fff;color:#000;border:2px solid #000;border-radius:6px;box-shadow:2px 2px 0 #000}
+#playBtn:hover,.big-play:hover{background:#000;color:#fff;filter:none;transform:none}
+
+/* lists: selection is inverted, like a Finder highlight */
+.card,.pl-item,.pcard,.card .art,.avatar,.cover{border-radius:0!important}
+.card .art,.cover{border:1px solid #000;box-shadow:none}
+.cover{background:#ddd;color:#000}
+.pl-item:hover,.card:hover{background:#eee}
+.pl-item.active,.card.playing{background:#000;color:#fff;box-shadow:none}
+.pl-item.active .name,.pl-item.active .sub,.card.playing .ttl,.card.playing .sub{color:#fff}
+.welcome{border:1px dashed #000;border-radius:0}
+
+/* lyrics */
+.now{background:#fff;border:1px solid #000;border-radius:0}
+.now-head{background:var(--stripes) 0 3px/100% 13px no-repeat,#fff;border-bottom:1px solid #000}
+.now-head .label{background:#fff;padding:0 6px}
+.lyrics{-webkit-mask-image:none;mask-image:none}
+.ln{color:#000}
+.ln.on{color:#fff;background:#000;text-shadow:none}
+#immersive{--im-wash:rgba(255,255,255,.75)}
+#imInfo .cover{border:1px solid #000;box-shadow:3px 3px 0 #000}
+#imLyrics .ln.on{background:none;color:#000;text-decoration:underline 2px}
+
+/* menus, dialogs, toasts */
+.section,.stat,.theme-card{background:#fff;border:1px solid #000;border-radius:0;box-shadow:1px 1px 0 #000}
+.theme-prev{border-radius:0}
+.theme-card.on{box-shadow:0 0 0 2px #000}
+.menu{background:#fff;color:#000;border:1px solid #000;border-radius:0;box-shadow:2px 2px 0 #000}
+.menu-i{border-radius:0}
+.menu-i:hover{background:#000;color:#fff}
+dialog.modal{background:#fff;color:#000;border:2px solid #000;border-radius:0;box-shadow:3px 3px 0 #000;outline:1px solid #000;outline-offset:-6px}
+dialog.modal input,dialog.modal textarea,kbd,.page select,.settings select{background:#fff;border:1px solid #000;border-radius:0;color:#000}
+#toast{background:#fff;color:#000;border:1px solid #000;border-radius:0;box-shadow:2px 2px 0 #000}
+
+/* sliders and scrollbars: a grey track, a white square thumb */
+input[type=range]{height:8px;border:1px solid #000;border-radius:0;background:linear-gradient(to right,#000 var(--p,0%),#fff var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{opacity:1;width:12px;height:16px;border-radius:0;background:#fff;border:1px solid #000}
+.switch{border-radius:0;border:1px solid #000;background:#fff}
+.switch::after{border-radius:0;background:#000}
+.switch:checked{background:#000}
+.switch:checked::after{background:#fff}
+::-webkit-scrollbar{width:15px;height:15px}
+::-webkit-scrollbar-track{background:repeating-conic-gradient(#aaa 0 25%,#fff 0 50%) 0 0/2px 2px;border-left:1px solid #000}
+::-webkit-scrollbar-thumb{background:#ddd;border:1px solid #000;border-radius:0}
+
+/* crate view: the centre panel is see-through, so no stripe; its boxes are little windows */
+body.crate-mode #main::before{display:none}
+.c-tabs,.c-info,.c-play{background:#fff!important;border:1px solid #000!important;border-radius:0!important;box-shadow:2px 2px 0 #000!important;color:#000}
+.c-tab,.c-btn,.c-arrow{border-radius:6px}
+.c-tab.on,.c-qi{background:#000;color:#fff}
+.c-arrow{background:#fff;color:#000;border:1px solid #000}

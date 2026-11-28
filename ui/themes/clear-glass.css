@@ -36,8 +36,25 @@ body{background:#0b0e15}
 
 .pill{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
 .pill:hover{background:rgba(255,255,255,.15)}
-.pill.accent,.big-play,#playBtn{background:linear-gradient(180deg,#fff,#dbe9f7);color:#0e1520;box-shadow:inset 0 -1px 0 rgba(0,0,0,.12),0 6px 22px rgba(160,210,255,.35)}
+.pill.accent,.big-play{background:linear-gradient(180deg,#fff,#dbe9f7);color:#0e1520;box-shadow:inset 0 -1px 0 rgba(0,0,0,.12),0 6px 22px rgba(160,210,255,.35)}
 .search{box-shadow:var(--edge)}
 .card:hover,.pl-item:hover{background:rgba(255,255,255,.08)}
 .pl-item.active{background:rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
 .ln.on{color:#fff;text-shadow:0 0 22px rgba(168,216,255,.7)}
+/* seek and volume bars: plain white fill */
+input[type=range]{height:5px;background:linear-gradient(to right,#fff var(--p,0%),rgba(255,255,255,.22) var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{width:18px;height:18px;opacity:1;background:radial-gradient(circle,#c4c4c4 0 28%,#fff 33%);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;background:radial-gradient(circle,#c4c4c4 0 28%,#fff 33%)}
+/* crate tabs and side cards: --glass-rgb is white here, so give them dark smoked glass and dark text on white chips */
+.c-tabs,.c-info,.c-play{background:rgba(16,20,30,.55);border-color:rgba(255,255,255,.22)}
+.c-info{box-shadow:var(--edge)}
+.c-tab.on,.c-qi,.c-btn:hover,.c-arrow:hover{color:#0e1520}
+.c-arrow{background:rgba(16,20,30,.5)}
+/* play bar: seek bar on top, then plain white icons with no button shapes */
+.p-center{flex-direction:column-reverse;gap:12px}
+.p-btns{gap:22px}
+.p-btns .ib{background:none;color:#fff}
+.p-btns .ib:hover{background:none;transform:scale(1.08)}
+#playBtn{width:52px;height:52px;border-radius:0;background:none;color:#fff;box-shadow:none}
+#playBtn .ic svg{width:38px;height:38px}
+#imCtl #playBtn .ic svg{width:36px;height:36px}

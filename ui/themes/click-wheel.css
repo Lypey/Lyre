@@ -1,0 +1,69 @@
+/*
+  @name Click Wheel
+  @author Lyre
+  @description Pocket-player style: glossy white body, the cover on a small LCD screen, a wheel of controls
+  @mode light
+  @accent #2f7de1
+  @text #1a1a1a
+  @preview radial-gradient(circle at 50% 72%,#fff 0 9%,#e4e4e4 10% 24%,transparent 25%),linear-gradient(#b9c8d2 0 0) 50% 18%/60% 34% no-repeat,linear-gradient(#ffffff,#e9e9ec)
+*/
+:root{
+  color-scheme:light;
+  font-family:"Myriad Pro","Helvetica Neue","Segoe UI",Arial,sans-serif;
+  --r:18px; --glass-rgb:250,250,252; --dim-rgb:255,255,255; --dim-k:.15; --blur:0px;
+  --gloss:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,0) 45%),linear-gradient(#fbfbfc,#e6e6ea);
+  --lcd:linear-gradient(180deg,rgba(255,255,255,.35),transparent 40%),linear-gradient(#c9d6de,#a9bac5);
+}
+#bg{background:radial-gradient(circle at 50% 30%,#f4f4f6,#c9c9cf 80%)}
+
+/* the body: glossy white plastic with a chrome rim */
+.glass{background:var(--gloss);-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid #cfcfd4;
+  box-shadow:inset 0 1px 0 #fff,0 0 0 3px #e8e8ec,0 0 0 4px #b7b7be,0 18px 40px rgba(0,0,0,.18)}
+#titlebar .search,.search,.filter{background:#fff;border:1px solid #c7c7cc;box-shadow:inset 0 1px 3px rgba(0,0,0,.15)}
+
+/* the screen: song info and cover sit on a greyish-blue LCD */
+.p-info{background:var(--lcd);border:2px solid #6f7a82;border-radius:8px;padding:6px 10px;box-shadow:inset 0 2px 6px rgba(0,0,0,.35)}
+.p-info #pTitle{font-weight:700;color:#111}
+.p-info #pArtist{color:#36434b}
+#pCover{border-radius:3px;border:1px solid #4f5a61;box-shadow:none}
+.now,.pl-info{background:var(--lcd);border:2px solid #6f7a82;border-radius:10px;box-shadow:inset 0 2px 8px rgba(0,0,0,.3)}
+.now-head{border-bottom:1px solid #7d8a93;background:linear-gradient(#e9eef1,#c2ced5)}
+.lyrics{-webkit-mask-image:none;mask-image:none}
+.ln{color:#3a4952}
+.ln.on{color:#fff;background:linear-gradient(#5aa0f0,#2f7de1);border-radius:3px;text-shadow:none}
+.lyrics.synced .ln.on{transform:none}
+
+/* the controls: a wheel around a round centre button */
+.p-btns{gap:4px;padding:6px 16px;border-radius:999px;background:radial-gradient(ellipse at 50% 40%,#fff,#e2e2e6);border:1px solid #c4c4ca;box-shadow:inset 0 1px 2px rgba(0,0,0,.12),0 1px 0 #fff}
+.p-btns .ib{color:#9a9aa2;border-radius:50%}
+.p-btns .ib:hover{color:#333;background:none}
+.p-btns .ib.on{color:var(--accent)}
+#playBtn{width:48px;height:48px;border-radius:50%;color:#8a8a92;background:linear-gradient(#fdfdfd,#e8e8ec);border:1px solid #c4c4ca;box-shadow:0 1px 3px rgba(0,0,0,.2),inset 0 1px 0 #fff}
+.big-play,.art-play{border-radius:50%;background:linear-gradient(#fdfdfd,#e2e2e6);color:#555;border:1px solid #c4c4ca;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+#playBtn:hover,.big-play:hover{color:#333;filter:none}
+
+/* menus are the player's own list screen: a blue highlight bar */
+.pill{background:linear-gradient(#fff,#ececf0);border:1px solid #c4c4ca;color:#222}
+.pill.accent{background:linear-gradient(#6aaef5,#2f7de1);color:#fff;border-color:#2464b8}
+.ib:hover{background:rgba(0,0,0,.05);color:#000}
+.pl-item:hover,.card:hover{background:rgba(0,0,0,.04)}
+.pl-item.active,.card.playing{background:linear-gradient(#6aaef5,#2f7de1);box-shadow:none}
+.pl-item.active .name,.pl-item.active .sub,.card.playing .ttl,.card.playing .sub{color:#fff}
+.card .art{box-shadow:0 8px 20px rgba(0,0,0,.18)}
+.menu,dialog.modal{background:#fff;color:#111;border:2px solid #6f7a82;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.menu-i:hover{background:linear-gradient(#6aaef5,#2f7de1);color:#fff}
+.section,.stat,.theme-card{background:rgba(255,255,255,.7);border:1px solid #d4d4da}
+#toast{background:var(--lcd);color:#111;border:2px solid #6f7a82;border-radius:8px}
+#immersive{--im-wash:rgba(240,240,244,.7)}
+#imInfo .cover{border:3px solid #6f7a82;border-radius:6px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+#imLyrics .ln.on{background:none;color:#1a1a1a}
+
+/* sliders: the thin progress bar of the player's screen */
+input[type=range]{height:8px;border:1px solid #6f7a82;border-radius:2px;background:linear-gradient(to right,#5aa0f0 var(--p,0%),#fff var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{opacity:1;width:6px;height:12px;border-radius:1px;background:#333}
+.switch:checked{background:var(--accent)}
+
+/* crate view: the boxes are small screens */
+.c-tabs,.c-play{background:#fff!important;border:2px solid #c4c4ca!important;color:#1a1a1a}
+.c-info{background:linear-gradient(180deg,rgba(255,255,255,.35),transparent 40%),linear-gradient(#c9d6de,#a9bac5)!important;border:2px solid #6f7a82!important;border-radius:8px!important;color:#111}
+.c-tab.on,.c-qi,.c-trk.on{background:linear-gradient(#6aaef5,#2f7de1);color:#fff}

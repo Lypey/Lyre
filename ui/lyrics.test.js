@@ -18,15 +18,19 @@ for (let i = 1; i < sy.length; i++) assert.ok(Math.abs(sy[i].t0 - sy[i - 1].t1) 
 assert.ok(sy.at(-1).t1 <= 3 + 1e-9);
 assert.strictEqual(a.lines[0].syl.filter(o => o.sp).length, 2); // two spaces between three words
 assert.ok(sy.at(-1).t1 > 2.7); // fills the gap to the next line, minus a short breath
-// a long instrumental gap doesn't stretch the line: 2 syllables -> ~1.6 s, not 20 s
+// a long instrumental gap doesn't stretch the line: 2 syllables -> ~0.9 s, not 20 s
 const g = parseLyrics('[00:00.00]Hello\n[00:20.00]Next').lines[0].sy;
-assert.ok(Math.abs(g.at(-1).t1 - 1.6) < 1e-9);
+assert.ok(Math.abs(g.at(-1).t1 - .9) < 1e-9);
 
 // Enhanced LRC: word stamps are used, and stamps are stripped from the text
 const b = parseLyrics('[offset:+0]\n[00:10.00]<00:10.00>Hel<00:10.50>lo <00:11.00>you<00:12.00>');
 const l = b.lines[0];
 assert.strictEqual(l.text, 'Hello you');
 assert.deepStrictEqual(l.sy.map(s => [s.text, s.t0, s.t1]), [['Hel', 10, 10.5], ['lo', 10.5, 11], ['you', 11, 12]]);
+
+// repeated line stamps move the word stamps with them
+const r = parseLyrics('[00:10.00][00:30.00]<00:10.00>Hey <00:11.00>you<00:12.00>').lines;
+assert.deepStrictEqual(r.map(l => l.sy[1].t0), [11, 31]);
 
 // plain lyrics stay untimed
 const c = parseLyrics('just words\nmore');

@@ -1,0 +1,121 @@
+/*
+  @name ASCII
+  @author Lyre
+  @description Clean terminal look: monospace, thin lines, [bracket] buttons
+  @mode dark
+  @bg ascii
+  @accent #f2b33d
+  @text #d9d6cc
+  @preview radial-gradient(#ffffff14 1px,transparent 1px) 0 0/7px 14px,linear-gradient(#0e0e0c,#0e0e0c)
+*/
+:root{
+  font-family:"Cascadia Mono","JetBrains Mono",Consolas,monospace;
+  --r:0px; --glass-rgb:14,14,12; --dim-rgb:0,0,0; --dim-k:.3; --blur:0px;
+  --bgc:#0e0e0c; --fgc:#d9d6cc; --mut:#7a776e; --ln:#3a3833; --acc:#f2b33d;
+}
+
+/* @bg ascii: Lyre draws the background (your picture or an accent glow) as moving ASCII art on a canvas */
+#bg{background-image:none!important}
+#bg>.ascii-bg{filter:brightness(1.35) saturate(1.2)}
+
+/* panels: one thin line, "+" at the corners, a [ label ] cut into the top edge */
+.glass{background:rgba(var(--glass-rgb),var(--glass-a,.92));-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid var(--ln);border-radius:0;box-shadow:none}
+#library,#main,#player{position:relative;overflow:visible}
+#library::after,#main::after,#player::after{content:"";position:absolute;inset:-5px;pointer-events:none;z-index:2;background-repeat:no-repeat;
+  --c:linear-gradient(var(--fgc),var(--fgc));
+  background-image:var(--c),var(--c),var(--c),var(--c),var(--c),var(--c),var(--c),var(--c);
+  background-size:9px 1px,1px 9px,9px 1px,1px 9px,9px 1px,1px 9px,9px 1px,1px 9px;
+  background-position:0 4px,4px 0,100% 4px,calc(100% - 4px) 0,0 calc(100% - 4px),4px 100%,100% calc(100% - 4px),calc(100% - 4px) 100%}
+#library::before,#main::before,#player::before{position:absolute;top:-.75em;left:14px;z-index:2;background:var(--bgc);padding:0 6px;color:var(--mut);font-size:12px;letter-spacing:.08em;line-height:1.5}
+#library::before{content:"[ library ]"}
+#main::before{content:"[ lyre ]"}
+#player::before{content:"[ now playing ]"}
+body.crate-mode #main::before,body.crate-mode #main::after{display:none}
+
+/* top bar and search: a prompt */
+/* the bar's backing runs edge to edge, past the window padding, with one dashed line under it */
+#titlebar{position:relative;isolation:isolate;background:none}
+#titlebar::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;left:-30px;right:-30px;background:rgba(14,14,12,.88);border-bottom:1px dashed var(--ln);pointer-events:none}
+#titlebar .search,.search{background:transparent;border:0;border-radius:0;box-shadow:none;color:var(--fgc)}
+.filter{background:transparent;border:0;border-bottom:1px dashed var(--ln);border-radius:0;box-shadow:none;color:var(--fgc)}
+#searchIc{color:var(--acc)}
+.search input::placeholder,.filter::placeholder{color:var(--mut)}
+
+/* buttons: [text] in brackets, accent on hover */
+.pill,.card-actions .ib,dialog.modal button{background:none;border:0;border-radius:0;box-shadow:none;color:var(--mut);padding:4px 2px}
+.pill::before,dialog.modal button::before{content:"["}
+.pill::after,dialog.modal button::after{content:"]"}
+.pill:hover,dialog.modal button:hover,.card-actions .ib:hover{background:none;color:var(--acc)}
+.pill.accent,.big-play,.art-play{background:var(--acc);color:var(--bgc);border-radius:0;box-shadow:none;border:0}
+.pill.accent::before,.pill.accent::after{content:""}
+.pill.accent:hover{background:var(--acc);color:var(--bgc);filter:brightness(1.1)}
+.ib{border-radius:0;color:var(--mut)}
+.ib:hover{background:none;box-shadow:inset 0 0 0 1px var(--ln);color:var(--acc)}
+.ib.on{color:var(--acc)}
+.ic svg{stroke-width:1.5}
+
+/* player buttons become text: [shuf] [<<] > [>>] [rep] */
+#player .ib{color:var(--fgc)}
+#player .p-btns .ib .ic{display:none}
+#player .p-btns .ib{width:auto;padding:2px 6px;font-size:15px;font-weight:700;color:var(--fgc)}
+#player .p-btns .ib:hover{color:var(--acc);box-shadow:none}
+#player .p-btns .ib.on{color:var(--acc)}
+#shufBtn::before{content:"[shuf]"}
+#prevBtn::before{content:"[<<]"}
+#nextBtn::before{content:"[>>]"}
+#repBtn::before{content:"[rep]"}
+#playBtn,body.crate-mode #playBtn{width:56px;height:36px;border-radius:0;background:var(--acc);color:var(--bgc);box-shadow:none;border:0;filter:none}
+#playBtn:hover{background:var(--fgc);transform:none}
+#playBtn .ic{display:none}
+#playBtn::before{content:">";font-weight:700;font-size:18px}
+#playBtn[aria-label=Pause]::before{content:"||"}
+
+/* sliders: a thin line that fills with the accent, a block cursor as the knob */
+input[type=range]{height:3px;border:0;border-radius:0;background:linear-gradient(to right,var(--acc) var(--p,0%),var(--ln) var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{opacity:1;width:8px;height:16px;border-radius:0;background:var(--acc);border:0;box-shadow:none}
+.p-seek{color:var(--mut)}
+
+/* lists: an accent edge marks the current item, no filled boxes */
+.card,.pl-item,.pcard,.card .art,.avatar,.cover{border-radius:0!important}
+.pl-item:hover,.card:hover,.pcard:hover{background:#ffffff08}
+.pl-item.active,.card.playing{background:none;box-shadow:inset 2px 0 0 var(--acc)}
+.pl-item.active .name,.card.playing .ttl,.card.playing .sub{color:var(--acc)}
+.muted,#pArtist,.pl-item .sub,.card .sub{color:var(--mut)}
+.cover{background:var(--bgc);color:var(--acc);border:1px solid var(--ln)}
+.cover.liked{background:var(--bgc);color:var(--acc)}
+.card .art{border:1px solid var(--ln);box-shadow:none}
+.pcard{background:none;border:1px solid var(--ln)}
+.pcard:hover{border-color:var(--acc)}
+.pcard.new .cover{border:1px dashed var(--ln)}
+.welcome{background:none;border:1px dashed var(--ln);border-radius:0}
+.welcome h1,.pl-info h1,#imInfo h2{font-weight:400;letter-spacing:.03em;color:var(--fgc)}
+.lib-sub,.now-head .label,.section h2,.stat b{color:var(--acc);font-weight:400}
+.lib-foot{border-top:1px dashed var(--ln)}
+
+/* lyrics: dim lines, the sung line in accent */
+.now{background:none;border:1px solid var(--ln);border-radius:0}
+.now-head{border-color:var(--ln)}
+.ln{color:var(--mut)}
+.ln.on{color:var(--acc);text-shadow:none}
+#immersive{--im-wash:rgba(14,14,12,.82)}
+#imInfo .cover{border:1px solid var(--ln);box-shadow:none}
+#imLyrics .ln.on{color:var(--acc)}
+
+/* settings, profile, menus, dialogs, toast */
+.section,.stat,.theme-card{background:none;border:1px solid var(--ln);border-radius:0;box-shadow:none}
+.theme-prev{border-radius:0}
+.theme-card.on{box-shadow:inset 0 0 0 1px var(--acc)}
+.menu{background:var(--bgc);color:var(--fgc);border:1px solid var(--ln);border-radius:0;box-shadow:none}
+.menu-i{border-radius:0}
+.menu-i:hover{background:none;color:var(--acc)}
+.menu-i:hover::before{content:"> "}
+dialog.modal{background:var(--bgc);color:var(--fgc);border:1px solid var(--ln);border-radius:0;box-shadow:none}
+dialog.modal input,dialog.modal textarea,kbd,.page select,.settings select{background:transparent;border:1px solid var(--ln);border-radius:0;color:var(--fgc)}
+#toast{background:var(--bgc);color:var(--fgc);border:1px solid var(--acc);border-radius:0;box-shadow:none}
+.switch{border-radius:0;border:1px solid var(--ln);background:transparent}
+.switch::after{border-radius:0}
+.switch:checked{background:var(--acc)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--ln);border-radius:0}
+::-webkit-scrollbar-thumb:hover{background:var(--mut)}

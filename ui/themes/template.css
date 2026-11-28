@@ -14,7 +14,10 @@
   - accent and text are the theme's colours as #rrggbb. If the user picks a background
     image, colours are taken from the image instead. Leave them out to always follow it.
   - preview is any CSS background, shown on the theme card.
+  - optional: "@follow cover" takes the accent from the playing song's cover everywhere, not only in lyrics mode.
+  - optional: "@bg ascii" redraws the background (picture or glow) as moving ASCII art.
   - Everything below is normal CSS and overrides the app's own styles.
+  - The Settings panel and the Sound popup always keep their own look; themes don't reach them.
 */
 
 :root{
@@ -42,6 +45,7 @@
    #immersive             the whole area      --im-wash             tint over the blurred cover (rgba)
    #imBg                  song cover, blurred behind the window      #imInfo, #imInfo .cover   cover, title, artist
    .syl / .syl.on / .syl.done   each syllable (fills by --p, -20%..120%) / being sung / already sung
+   body.is-playing        while a song plays (pause it with animation-play-state for spinning reels etc.)
    .no-glow, .no-glass    on <html> when the user turns those effects off
    Colours: rgb(var(--accent-rgb)), rgb(var(--text-rgb)), var(--accent), var(--text), var(--muted), var(--line)
 */

@@ -1,0 +1,95 @@
+/*
+  @name Blocks
+  @author Lyre
+  @description Minecraft-style: pixel font, dirt and stone panels, grass-block buttons
+  @mode dark
+  @accent #7fcc3f
+  @text #ffffff
+  @preview url(themes/minecraft/grass.svg) 0 0/28px,#5fa236
+*/
+/* textures in themes/minecraft are original pixel art; VT323 font is SIL OFL (see OFL.txt) */
+@font-face{font-family:"VT323";src:url(themes/minecraft/VT323-Regular.ttf) format("truetype");font-display:block}
+:root{
+  font-family:"VT323","Cascadia Mono",Consolas,monospace;
+  font-size-adjust:.58;        /* VT323 is small: scale it up to the size the layout expects */
+  --r:0px; --glass-rgb:0,0,0; --dim-rgb:0,0,0; --dim-k:.35; --blur:0px;
+  --tx:url(themes/minecraft/dirt.svg) 0 0/64px;
+  --stone:url(themes/minecraft/stone.svg) 0 0/64px;
+  --planks:url(themes/minecraft/planks.svg) 0 0/64px;
+  --grass:url(themes/minecraft/grass.svg) center/cover;
+  --bevel:inset 3px 3px 0 rgba(255,255,255,.28),inset -3px -3px 0 rgba(0,0,0,.45);
+  --sh:2px 2px 0 #3f3f3f;
+}
+*{image-rendering:pixelated}
+body{text-shadow:var(--sh);letter-spacing:.02em}
+
+/* the world: sky, sun, clouds, hills */
+#bg{background:url(themes/minecraft/scene.svg) center bottom/cover,#7aa7ff;image-rendering:pixelated}
+
+/* panels: dark dirt like an options screen, hard black edge, pixel bevel */
+.glass{background:linear-gradient(rgba(0,0,0,var(--glass-a)),rgba(0,0,0,var(--glass-a))),var(--tx);
+  -webkit-backdrop-filter:none;backdrop-filter:none;border:3px solid #000;border-radius:0;box-shadow:var(--bevel)}
+#player{background:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)),var(--stone)}
+#titlebar .search,.search,.filter{background:#000;border:3px solid #a0a0a0;border-radius:0;box-shadow:none;color:#fff}
+.search input::placeholder{color:#a0a0a0}
+
+/* buttons: grey stone with a bevel, white-outline hover */
+.pill,.card-actions .ib,dialog.modal button{background:linear-gradient(rgba(255,255,255,.08),rgba(0,0,0,.1)),var(--stone);
+  border:2px solid #000;border-radius:0;color:#fff;box-shadow:var(--bevel);text-shadow:var(--sh)}
+.pill:hover,.card-actions .ib:hover,dialog.modal button:hover{border-color:#fff;background:linear-gradient(rgba(120,140,255,.35),rgba(120,140,255,.35)),var(--stone)}
+.pill.accent{background:linear-gradient(rgba(95,162,54,.55),rgba(95,162,54,.55)),var(--stone)}
+.ib{border-radius:0}
+.ib:hover{background:rgba(255,255,255,.15);box-shadow:inset 0 0 0 2px #fff}
+.ib.on{color:var(--accent)}
+
+/* play buttons are grass blocks */
+#playBtn,.big-play,.art-play,body.crate-mode #playBtn{background:var(--grass);border:3px solid #000;border-radius:0;color:#fff;
+  box-shadow:var(--bevel),0 4px 0 rgba(0,0,0,.4);filter:drop-shadow(2px 2px 0 #3f3f3f)}
+#playBtn:hover,.big-play:hover{filter:brightness(1.15);transform:none}
+
+/* lists and cards: selection is a white inventory-slot outline */
+.card,.pl-item,.pcard,.card .art,.avatar{border-radius:0}
+.cover{border-radius:0!important}
+.pcard.new .cover{background:rgba(0,0,0,.35);border:3px dashed #a0a0a0}
+.pl-item:hover,.card:hover,.pcard:hover{background:rgba(255,255,255,.12)}
+.pl-item.active,.card.playing{background:rgba(0,0,0,.5);box-shadow:inset 0 0 0 2px #fff}
+.card .art,.cover{border:2px solid #000;box-shadow:2px 2px 0 rgba(0,0,0,.5)}
+.cover{background:var(--planks);color:#fff}
+.cover.liked{background:var(--grass)}
+.pcard{background:rgba(0,0,0,.35);border:2px solid #000}
+.welcome{background:rgba(0,0,0,.45);border:3px dashed #a0a0a0;border-radius:0}
+.welcome h1,.pl-info h1,#imInfo h2{color:#ffff55;text-shadow:3px 3px 0 #3f3f15;letter-spacing:.04em}
+.lib-sub,.now-head .label{color:#ffff55}
+.muted,#pArtist,.p-seek{color:#c0c0c0}
+
+/* lyrics: gold line being sung */
+.now{background:rgba(0,0,0,.45);border:3px solid #000;border-radius:0}
+.lyrics{-webkit-mask-image:none;mask-image:none}
+.ln{color:#a0a0a0}
+.ln.on{color:#ffff55;text-shadow:var(--sh)}
+#immersive{--im-wash:rgba(0,0,0,.45)}
+#imInfo .cover{border:3px solid #000;box-shadow:var(--bevel)}
+#imLyrics .ln.on{color:#ffff55}
+
+/* settings, menus, dialogs, toasts */
+.section,.stat,.theme-card{background:rgba(0,0,0,.4);border:2px solid #000;border-radius:0;box-shadow:var(--bevel)}
+.theme-prev{border-radius:0}
+.theme-card.on{box-shadow:inset 0 0 0 2px #fff}
+.stat b,.section h2{color:#ffff55}
+.menu{background:#c6c6c6;color:#3f3f3f;border:3px solid #000;border-radius:0;box-shadow:inset 3px 3px 0 #fff,inset -3px -3px 0 #555;text-shadow:none}
+.menu-i{border-radius:0;color:#3f3f3f}
+.menu-i:hover{background:#8b8b8b;color:#fff;text-shadow:var(--sh)}
+.menu-h{color:#3f3f3f}
+dialog.modal{background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),var(--tx);color:#fff;border:3px solid #000;border-radius:0;box-shadow:var(--bevel)}
+dialog.modal input,dialog.modal textarea,kbd,.page select,.settings select{background:#000;border:2px solid #a0a0a0;border-radius:0;color:#fff}
+#toast{background:#1e0d2b;color:#fff;border:3px solid #2a0a5e;border-radius:0;box-shadow:inset 0 0 0 2px #5000ff80}
+
+/* sliders: a thick bar with a square knob; toggles are square */
+input[type=range]{height:8px;border:2px solid #000;border-radius:0;background:linear-gradient(to right,var(--accent) var(--p,0%),#3f3f3f var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{opacity:1;width:10px;height:20px;border-radius:0;background:#c6c6c6;border:2px solid #000;box-shadow:inset -2px -2px 0 #555}
+.switch{border-radius:0;border:2px solid #000;background:#3f3f3f}
+.switch::after{border-radius:0}
+.switch:checked{background:var(--accent)}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:rgba(0,0,0,.4)}
+::-webkit-scrollbar-thumb{background:#c6c6c6;border:2px solid #000;border-radius:0;box-shadow:inset -2px -2px 0 #555}

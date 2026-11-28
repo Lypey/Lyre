@@ -50,8 +50,9 @@
 
 <section id="immersive" aria-label="Lyrics mode">
   <div id="imBg"></div>
+  <div id="imCustom"></div>
   <div id="imVideo"></div>
-  <div id="imInfo"></div>
+  <div id="imInfo"><div id="imCtl"></div></div>
   <div id="imLyrics" class="lyrics big"></div>
 </section>
 
@@ -83,6 +84,7 @@
 <input id="fileIn" type="file" multiple hidden accept="audio/*,video/*,.mp3,.m4a,.mp4,.aac,.wav,.ogg,.oga,.opus,.flac,.webm,.weba,.mkv,.mov,.m4v,.3gp,.aif,.aiff,.caf,.wma,.lrc">
 <input id="dirIn" type="file" multiple hidden webkitdirectory>
 <input id="bgIn" type="file" hidden accept="image/*">
+<input id="imBgIn" type="file" hidden accept="image/*,video/*">
 <input id="avIn" type="file" hidden accept="image/*">
 <input id="plIn" type="file" hidden accept=".csv,.txt,.m3u,.m3u8,text/csv,text/plain">
 <input id="themeIn" type="file" hidden accept=".css,text/css">

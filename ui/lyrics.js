@@ -14,10 +14,10 @@ function syllables(word) {
 }
 
 // shortcut: without word stamps a line is sung until just before the next line (a short breath),
-// but never slower than ~0.55 s per syllable so instrumental gaps don't stretch it; exact timing needs Enhanced LRC
+// but never slower than ~0.3 s per syllable (typical sung pace) so instrumental gaps don't stretch it; exact timing needs Enhanced LRC
 const estimate = (text, room) => {
   const n = text.split(/\s+/).filter(Boolean).flatMap(syllables).length;
-  return Math.max(Math.min(.4, room), Math.min(room - Math.min(.35, room * .1), n * .55 + .5));
+  return Math.max(Math.min(.4, room), Math.min(room - Math.min(.35, room * .1), n * .3 + .3));
 };
 
 // -> [{ text, t0, t1 } | { sp: true }]: syllables in order, sp = a space between words
@@ -51,7 +51,9 @@ function parseLyrics(text) {
     const segs = [...body.matchAll(/<(\d+):(\d+(?:[.:]\d+)?)>([^<]*)/g)].map(m => ({ t: lrcTime(m[1], m[2]) - offset, text: m[3] }));
     if (segs.length && body.split('<')[0].trim()) segs.unshift({ t: null, text: body.split('<')[0] }); // text before the first word stamp
     const txt = body.replace(/<\d+:\d+(?:[.:]\d+)?>/g, '').replace(/\s+/g, ' ').trim();
-    if (stamps.length) for (const s of stamps) out.push({ t: lrcTime(s[1], s[2]) - offset, text: txt, segs: segs.length ? segs : null });
+    // a line with several [mm:ss] stamps repeats; shift its word stamps to each repeat
+    const t0 = stamps.length && lrcTime(stamps[0][1], stamps[0][2]);
+    if (stamps.length) for (const s of stamps) { const d = lrcTime(s[1], s[2]) - t0; out.push({ t: lrcTime(s[1], s[2]) - offset, text: txt, segs: segs.length ? segs.map(x => ({ t: x.t == null ? null : x.t + d, text: x.text })) : null }); }
     else if (!/^\[[a-z]+:.*\]$/i.test(raw.trim())) out.push({ t: null, text: raw.trim() });
   }
   const synced = out.some(l => l.t != null);

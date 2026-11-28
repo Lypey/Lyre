@@ -1,0 +1,63 @@
+/*
+  @name Minimal Mono
+  @author Lyre
+  @description Everything greyscale except one accent, taken from the playing song's cover
+  @mode dark
+  @follow cover
+  @accent #e8e8e8
+  @preview linear-gradient(90deg,#111 0 70%,#ff5a3c 70% 74%,#111 74%)
+*/
+:root{
+  font-family:"Inter","Helvetica Neue","Segoe UI",Arial,sans-serif;
+  --r:4px; --glass-rgb:16,16,16; --dim-rgb:0,0,0; --dim-k:.6; --blur:0px;
+  /* app.js tints the text from the accent; Mono keeps it neutral grey */
+  --text-rgb:232,232,232!important;
+  --muted:#8a8a8a; --line:#2a2a2a;
+}
+body{letter-spacing:-.005em}
+#bg{background:#0c0c0c;filter:grayscale(1)}  /* a picked background image also turns grey */
+
+.glass{background:rgba(16,16,16,var(--glass-a,.9));-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid #2a2a2a;border-radius:var(--r);box-shadow:none}
+#titlebar .search,.search,.filter{background:#161616;border:1px solid #2a2a2a;border-radius:4px;box-shadow:none}
+
+/* covers stay grey until they are the one playing */
+.card .cover img,.pl-item .cover img{filter:grayscale(1);transition:filter .4s}
+.card.playing .cover img{filter:none}
+#imBg{filter:blur(70px) grayscale(1)}
+
+/* the accent is spent sparingly: play button, active line, progress, selection marker */
+.pill{border-radius:4px;background:transparent;border:1px solid #333;color:#e8e8e8}
+.pill:hover{background:#1e1e1e}
+.pill.accent{background:#e8e8e8;color:#0c0c0c}
+.ib{border-radius:4px;color:#a0a0a0}
+.ib:hover{background:#1e1e1e;color:#fff}
+.ib.on{color:var(--accent)}
+#playBtn,.big-play,.art-play{border-radius:50%;background:var(--accent);color:#0c0c0c;box-shadow:none}
+#playBtn:hover,.big-play:hover{transform:none;filter:brightness(1.1)}
+.card,.pl-item,.pcard,.card .art{border-radius:4px}
+.card .art{box-shadow:none}
+.pl-item:hover,.card:hover{background:#181818}
+.pl-item.active,.card.playing{background:#1a1a1a;box-shadow:inset 2px 0 0 var(--accent)}
+.pl-item.active .name,.card.playing .ttl{color:#fff}
+.welcome h1,.pl-info h1,#imInfo h2{font-weight:800;letter-spacing:-.02em}
+
+.now{background:#121212;border:1px solid #2a2a2a;border-radius:4px}
+.ln{color:#5a5a5a}
+.ln.on{color:#fff;text-shadow:none}
+.ln.on .syl.on{filter:none;color:var(--accent)}
+#immersive{--im-wash:rgba(8,8,8,.75)}
+#imInfo .cover{border-radius:4px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+
+.menu,dialog.modal{background:#141414;border:1px solid #2a2a2a;border-radius:6px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.menu-i{border-radius:3px}
+.menu-i:hover{background:#222}
+.section,.stat,.theme-card{background:#141414;border:1px solid #2a2a2a;border-radius:4px}
+#toast{background:#e8e8e8;color:#0c0c0c;border-radius:4px}
+input[type=range]{height:3px;border-radius:0;background:linear-gradient(to right,var(--accent) var(--p,0%),#333 var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{width:10px;height:10px;border-radius:50%;background:#fff}
+.switch:checked{background:var(--accent)}
+::-webkit-scrollbar-thumb{background:#333;border-radius:0}
+
+.c-tabs,.c-info,.c-play{background:rgba(16,16,16,.92)!important;border:1px solid #2a2a2a!important;border-radius:4px!important}
+.c-tab.on{background:#e8e8e8;color:#0c0c0c}
+.c-qi{background:var(--accent);color:#0c0c0c}

@@ -545,6 +545,7 @@ function applyLook() {
   const de = document.documentElement, b = document.body.classList;
   de.dataset.ht = pref('halftone', 'strong');
   de.style.setProperty('--barbg', pref('barbg', '0'));
+  de.dataset.imbg = pref('imbg', 'cover');
   de.dataset.font = pref('font', 'theme'); de.dataset.lyralign = pref('lyralign', 'center');
   webview?.setZoom(+pref('uiScale', 1)).catch(() => {});
   b.toggle('no-cd', pref('cdpop', '1') === '0'); b.toggle('no-clock', pref('clock', '1') === '0'); b.toggle('calm', pref('motion', 'full') === 'reduced');
@@ -593,6 +594,8 @@ function spSection(id, show) {
       spCard(h('div', { class: 'set-lbl' }, 'Theme'), themePicker(), h('div', { class: 'line' }, h('button', { class: 'pill', onclick: showThemeTemplate }, icon('edit'), 'Make your own theme'))),
       spCard(prefToggle('CD pop-out', 'Opening an album slides its CD out of the sleeve.', 'cdpop', '1'),
         prefToggle('Endless library', 'After the last album, start again at the first.', 'endless', '0'),
+        themeMeta.bg === 'ascii' && segRow('ASCII speed', 'How fast the background characters change.', 'asciiSpeed', [['still', 'Still'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], 'normal', asciiBg),
+        themeMeta.bg === 'ascii' && segRow('ASCII detail', 'Smaller characters, more of them: a sharper picture.', 'asciiDetail', [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['max', 'Max']], 'normal', asciiBg),
         segRow('Halftone', 'How strong the dot pattern over the background is.', 'halftone', [['strong', 'Print'], ['soft', 'Soft'], ['off', 'Off']], 'strong'),
         prefToggle('Date and time', 'Top left, with battery. Phones and tablets only.', 'clock', '1'),
         segRow('Motion', 'Reduced turns off sliding and spinning.', 'motion', [['full', 'Full'], ['reduced', 'Reduced']], 'full'),
@@ -673,13 +676,14 @@ function updateNowUI() {
   $('#pCover').replaceWith(Object.assign(trackCover(t, 'p'), { id: 'pCover' }));
   $('#pLike').hidden = !t; $('#pLike').classList.toggle('liked', isLiked(t));
   document.title = t ? `${t.title} · Lyre` : 'Lyre';
-  $('#imInfo').replaceChildren(trackCover(t, ''), h('h2', { class: 'ell' }, t ? t.title : 'Nothing playing'), h('div', { class: 'muted ell' }, t ? (t.artist || 'Unknown artist') : ''));
+  $('#imInfo').replaceChildren(trackCover(t, ''), h('h2', { class: 'ell' }, t ? t.title : 'Nothing playing'), h('div', { class: 'muted ell' }, t ? (t.artist || 'Unknown artist') : ''), $('#imCtl'));
   $('#imBg').style.setProperty('--cover', t?.cover ? `url("${coverUrl(t)}")` : 'none'); $('#imBg').classList.toggle('has', !!t?.cover);
   const ca = C.open && $('.crate')?._items[C.i]; if (ca && ca.ids.includes(t?.id)) C.song = ca.ids.indexOf(t.id); // the card follows the playing song
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = t ? new MediaMetadata({ title: t.title, artist: t.artist || '', album: t.album || '', artwork: t.cover ? [{ src: coverUrl(t), sizes: '600x600', type: t.cover.type || 'image/jpeg' }] : [] }) : null;
 }
 function markPlaying() {
   const id = S.now?.id, playing = !media.paused;
+  document.body.classList.toggle('is-playing', playing); // themes animate on this (tape reels, sparkles)
   $$('.card').forEach(c => { const on = c.dataset.id === id; c.classList.toggle('playing', on); setIcon($('.art-play', c), on && playing ? 'pause' : 'play'); });
   $$('.pl-item').forEach(p => p.classList.toggle('playing', playing && p.dataset.pl === S.queueSrc));
   const bp = $('.big-play'); if (bp) setIcon(bp, playing && S.view.type === 'playlist' && S.queueSrc === S.view.id ? 'pause' : 'play');
@@ -691,6 +695,7 @@ function markPlaying() {
 let fails = 0;
 media.addEventListener('ended', () => { if (sleep.v === 'end') { sleep.v = '0'; toast('Sleep timer: stopped'); return; } next(true); });
 for (const ev of ['play', 'pause', 'seeked', 'ratechange', 'durationchange']) media.addEventListener(ev, () => discordSync());
+for (const ev of ['play', 'pause', 'seeked', 'durationchange', 'emptied']) media.addEventListener(ev, islandSync);
 media.addEventListener('play', () => { buildGraph(); G.ctx?.resume(); ++fadeTok; fadingOut = false; fadeIn(); markPlaying(); startLyricLoop(); });
 media.addEventListener('pause', markPlaying);
 media.addEventListener('playing', () => { fails = 0; });
@@ -750,7 +755,7 @@ function renderLyrics() {
 }
 // synced lines are split into word spans of syllable spans so each syllable can light up and move
 function lineEl(l, i) {
-  const p = h('p', { class: 'ln', 'data-i': i, onclick: () => { if (l.t != null) { media.currentTime = l.t; media.play().catch(() => {}); } } });
+  const p = h('p', { class: 'ln', 'data-i': i, onclick: () => { if (l.t != null) { media.currentTime = Math.max(0, l.t - lyrOff()); media.play().catch(() => {}); } } });
   if (!l.syl) { p.textContent = l.text || '♪'; return p; }
   let w = null;
   for (const s of l.syl) {
@@ -762,14 +767,22 @@ function lineEl(l, i) {
 }
 // currentTime only ticks every few frames; between ticks extrapolate from the wall clock so the fill glides
 let clk = { m: 0, w: 0 };
+const lyrOff = () => S.now?.lyrOffset || 0; // per-song nudge, + = lyrics earlier
 function mediaNow() {
   const m = media.currentTime, w = performance.now();
   if (m !== clk.m || media.paused) clk = { m, w };
-  return media.paused ? m : clk.m + Math.min(.3, (w - clk.w) / 1000) * media.playbackRate;
+  // the Web Audio graph plays a little behind currentTime (much more on Bluetooth): follow what is heard
+  const lat = G.ctx ? (G.ctx.outputLatency || 0) + (G.ctx.baseLatency || 0) : 0;
+  return (media.paused ? m : clk.m + Math.min(.3, (w - clk.w) / 1000) * media.playbackRate) - lat + lyrOff();
+}
+function nudgeLyrics(d) {
+  const t = S.now; if (!t || !S.L.synced) return;
+  t.lyrOffset = d ? Math.round((lyrOff() + d) * 10) / 10 : 0; saveTrack(t); syncLyrics(true);
+  toast(t.lyrOffset ? `Lyrics ${Math.abs(t.lyrOffset).toFixed(1)} s ${t.lyrOffset > 0 ? 'earlier' : 'later'}` : 'Lyrics timing reset');
 }
 function syncLyrics(force) {
   if (!S.L.synced) return;
-  const now = mediaNow(), t = now + .15; let lo = 0, hi = S.L.lines.length - 1, i = -1;
+  const now = mediaNow(), t = now + .1; let lo = 0, hi = S.L.lines.length - 1, i = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (S.L.lines[m].t <= t) { i = m; lo = m + 1; } else hi = m - 1; }
   const boxes = [lyricsBox, $('#imLyrics')];
   if (i !== S.active || force) {
@@ -783,7 +796,7 @@ function syncLyrics(force) {
     }
   }
   // every frame: each syllable's --p is how far through it we are (-20% unsung .. 120% sung); .on = being sung
-  const sy = S.L.lines[i]?.sy, st = now + .05; if (!sy) return;
+  const sy = S.L.lines[i]?.sy, st = now; if (!sy) return;
   for (const box of boxes) box._syl?.forEach((el, k) => {
     const s = sy[k]; if (!s) return;
     const q = Math.min(1, Math.max(0, (st - s.t0) / (s.t1 - s.t0)));
@@ -828,13 +841,16 @@ async function fetchLrclib(t) {
   const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ q: `${t.artist} ${t.title}`.trim() }));
   if (!r.ok) return null;
   const arr = await r.json();
-  const close = arr.filter(x => !t.dur || !x.duration || Math.abs(x.duration - t.dur) < 8);
-  return pick(close.find(x => x.syncedLyrics) || close[0]);
+  // a different cut of the song (intro, radio edit) puts every line off, so prefer the closest length
+  const diff = x => t.dur && x.duration ? Math.abs(x.duration - t.dur) : 0;
+  const close = arr.filter(x => diff(x) < 8).sort((a, b) => diff(a) - diff(b));
+  return pick(close.find(x => x.syncedLyrics && diff(x) < 3) || close.find(x => x.syncedLyrics) || close[0]);
 }
 
 // ================= lyrics mode & fullscreen =================
 function setImmersive(on) {
   document.body.classList.toggle('immersive', on);
+  (on ? $('#imCtl') : $('#player')).append($('.p-center'), $('.p-right')); // lyrics mode: controls and volume sit under the song name
   placeMedia(); updateBack(); applyColors();
   if (on) requestAnimationFrame(() => syncLyrics(true)); else { setFull(false); renderMain(); }
 }
@@ -871,7 +887,7 @@ async function accentFromImage(url) {
 function applyColors() {
   const manual = ls.getItem('gp.accent'), T = themeMeta, light = T.mode === 'light';
   // in lyrics mode the song's cover wins over the background image; both are clamped to the theme's light/dark
-  const auto = (document.body.classList.contains('immersive') && S.coverAcc) || bgAccent;
+  const auto = ((document.body.classList.contains('immersive') || T.follow === 'cover') && S.coverAcc) || bgAccent; // "@follow cover": the playing song's cover sets the accent everywhere
   const src = manual ? hexToRgb(manual) : auto || (T.accent ? hexToRgb(T.accent) : DEFAULT_ACCENT);
   const [hh, s, l] = rgbToHsl(...src);
   // keep the accent readable on the theme's glass and the text a soft tint of it
@@ -898,7 +914,7 @@ let themeMeta = {}, builtinCache = null;
 const GLASS_THEME = { id: 'glass', name: 'Glass', description: 'Dark glass (default)', builtin: true, css: '', preview: 'radial-gradient(circle at 25% 20%,#e8a07a88,transparent 55%),#0b090b' };
 function parseThemeMeta(css) {
   const m = {}, head = css.match(/\/\*[\s\S]*?\*\//)?.[0] || '';
-  for (const [, k, v] of head.matchAll(/^[ \t*]*@(name|author|description|mode|accent|text|preview|layout|window)[ \t]+([^\n]+)/gm)) if (!(k in m)) m[k] = v.replace(/\*\/\s*$/, '').trim();
+  for (const [, k, v] of head.matchAll(/^[ \t*]*@(name|author|description|mode|accent|text|preview|layout|window|bg|follow)[ \t]+([^\n]+)/gm)) if (!(k in m)) m[k] = v.replace(/\*\/\s*$/, '').trim();
   for (const k of ['accent', 'text']) if (m[k] && !/^#[0-9a-f]{6}$/i.test(m[k])) delete m[k]; // only #rrggbb colours
   if (m.preview) m.preview = m.preview.replace(/[;{}<>]/g, ''); // it goes into a style attribute
   return m;
@@ -912,17 +928,94 @@ async function builtinThemes() {
 }
 const userThemes = async () => (await db.get('kv', 'themes').catch(() => null)) || [];
 const allThemes = async () => [GLASS_THEME, ...await builtinThemes(), ...await userThemes()];
+// themes never reach the settings panel or the sound popup: wrap them in @scope, hoisting the at-rules @scope can't hold
+const AT_TOP = /@import[^;]*;|@font-face\s*\{[^}]*\}|@(-webkit-)?keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g;
+// inside @scope a plain selector only matches below <html>, so :root / html become :scope (which is <html>)
+const scopeTheme = css => { css = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/:root\b/g, ':scope').replace(/(^|[\s,{}>+~(])html(?=[.:[\s,{#>])/g, '$1:scope'); return (css.match(AT_TOP) || []).join('\n') + '\n@scope (:root) to (.sp-wrap, .sp-pop) {\n' + css.replace(AT_TOP, '') + '\n}'; };
 async function applyTheme(id = ls.getItem('gp.theme') || 'glass') {
   const th = (await allThemes()).find(t => t.id === id) || GLASS_THEME;
-  $('#themeCss').textContent = th.css;
+  $('#themeCss').textContent = scopeTheme(th.css);
   themeMeta = parseThemeMeta(th.css);
   document.documentElement.dataset.theme = th.id;
+  document.documentElement.dataset.mode = themeMeta.mode === 'light' ? 'light' : 'dark';
   applyColors();
   // "@window acrylic|mica|blur": Windows blurs the desktop behind the (transparent) window; html.win-fx tells the theme it worked
   const fx = ['acrylic', 'mica', 'blur'].includes(themeMeta.window) ? themeMeta.window : null;
   document.documentElement.classList.remove('win-fx');
   if (appWin && !MOBILE) (fx ? appWin.setEffects({ effects: [fx], color: [14, 16, 22, 110] }) : appWin.clearEffects())
     .then(() => document.documentElement.classList.toggle('win-fx', !!fx)).catch(e => console.warn('window effect', e));
+  asciiBg();
+}
+// "@bg ascii": the background (your picture, or an accent glow) is redrawn as ASCII art, each character picked by
+// how bright the picture is there; each character flickers in place on its own. Motion: Reduced draws it once, still.
+// Settings > Appearance: "ASCII speed" and "ASCII detail" (smaller characters, more of them).
+const ASCII_RAMP = ' .:-=+*#%@';
+const ASCII_SPEED = { still: 0, slow: .5, normal: 1, fast: 2.2 };
+const ASCII_DETAIL = { low: [17, 18], normal: [13, 14], high: [9, 10], max: [7, 8] }; // font px, row height px
+let asciiStop = null;
+function asciiBg() {
+  asciiStop?.(); asciiStop = null;
+  if (themeMeta.bg !== 'ascii') return;
+  const bg = $('#bg'), cv = h('canvas', { class: 'ascii-bg' }), x = cv.getContext('2d');
+  bg.prepend(cv);
+  const [FS, CH] = ASCII_DETAIL[pref('asciiDetail', 'normal')] || ASCII_DETAIL.normal, N = ASCII_RAMP.length, FONT = `700 ${FS}px "Cascadia Mono",Consolas,monospace`;
+  let raf = 0, last = 0, cols = 0, rows = 0, cw = 8, d = 1, lum = null, ph = null, src = null, gone = false;
+  const setup = img => {
+    if (gone) return;
+    d = Math.min(devicePixelRatio || 1, 2);
+    const w = bg.clientWidth, ht = bg.clientHeight;
+    cv.width = w * d; cv.height = ht * d;
+    x.setTransform(d, 0, 0, d, 0, 0); x.font = FONT; x.textBaseline = 'top'; x.fillStyle = '#fff';
+    cw = x.measureText('M').width || 8; // a monospace cell: one row is drawn as one string
+    cols = Math.ceil(w / cw); rows = Math.ceil(ht / CH);
+    // the picture, cover-fitted to the window: it colours the characters
+    src = document.createElement('canvas'); src.width = cv.width; src.height = cv.height;
+    const sx = src.getContext('2d');
+    if (img) {
+      const k = Math.max(src.width / img.naturalWidth, src.height / img.naturalHeight), iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+      sx.drawImage(img, (src.width - iw) / 2, (src.height - ih) / 2, iw, ih);
+    } else {
+      const a = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim() || '242,179,61';
+      sx.fillStyle = '#0b090b'; sx.fillRect(0, 0, src.width, src.height);
+      for (const [px, py, r, al] of [[.15, .1, .6, 1], [.85, .95, .65, .6]]) {
+        const g = sx.createRadialGradient(px * src.width, py * src.height, 0, px * src.width, py * src.height, r * Math.max(src.width, src.height));
+        g.addColorStop(0, `rgba(${a},${al})`); g.addColorStop(1, `rgba(${a},0)`); sx.fillStyle = g; sx.fillRect(0, 0, src.width, src.height);
+      }
+    }
+    // one brightness value per character cell
+    const sm = document.createElement('canvas'); sm.width = cols; sm.height = rows;
+    const smx = sm.getContext('2d', { willReadFrequently: true }); smx.drawImage(src, 0, 0, cols, rows);
+    const px = smx.getImageData(0, 0, cols, rows).data; lum = new Float32Array(cols * rows);
+    for (let i = 0; i < lum.length; i++) lum[i] = (px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114) / 255;
+    ph = new Float32Array(lum.length * 2); for (let i = 0; i < ph.length; i++) ph[i] = Math.random() * (i % 2 ? 1 : 6.283); // phase, rate
+    cancelAnimationFrame(raf); last = 0; raf = requestAnimationFrame(draw);
+  };
+  const draw = now => {
+    if (gone) return;
+    const sp = ASCII_SPEED[pref('asciiSpeed', 'normal')] ?? 1, still = !sp || document.body.classList.contains('calm');
+    if (!still) raf = requestAnimationFrame(draw);
+    if (!still && now - last < 80) return; // ~12 fps is plenty for drifting characters
+    last = now;
+    const t = still ? 0 : now / 1000 * sp * 2;
+    x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, cv.width, cv.height);
+    for (let r = 0; r < rows; r++) {
+      let line = '';
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c, v = lum[i] + .09 * Math.sin(t * (.6 + ph[i * 2 + 1]) + ph[i * 2]);
+        line += ASCII_RAMP[Math.min(N - 1, Math.max(0, Math.floor(v * N)))];
+      }
+      x.fillText(line, 0, r * CH);
+    }
+    x.globalCompositeOperation = 'source-in'; x.drawImage(src, 0, 0, cv.width / d, cv.height / d);
+  };
+  const load = () => {
+    if (!bgUrl) return setup(null);
+    const img = new Image(); img.onload = () => setup(img); img.onerror = () => setup(null); img.src = bgUrl;
+  };
+  let rt = 0; const onResize = () => { clearTimeout(rt); rt = setTimeout(load, 200); };
+  addEventListener('resize', onResize);
+  asciiStop = () => { gone = true; cancelAnimationFrame(raf); clearTimeout(rt); removeEventListener('resize', onResize); cv.remove(); };
+  load();
 }
 async function pickTheme(id) {
   ls.setItem('gp.theme', id); ls.removeItem('gp.accent'); // a theme brings its own colours
@@ -967,9 +1060,25 @@ async function applyBackground() {
   if (bgUrl) URL.revokeObjectURL(bgUrl);
   bgUrl = blob ? URL.createObjectURL(blob) : null;
   $('#bg').style.backgroundImage = bgUrl ? `url("${bgUrl}")` : '';
+  $('#bg').classList.toggle('custom', !!bgUrl); // one picture, never tiled, whatever the theme sets
   bgAccent = null;
   if (bgUrl) try { bgAccent = await accentFromImage(bgUrl); } catch (e) { console.warn(e); }
   applyColors();
+  asciiBg();
+}
+// lyrics mode background: "cover" (blurred song cover), "video" (a video track plays full, else the cover), "custom" (your picture, GIF or video)
+let imBgUrl = null;
+async function applyImBg() {
+  const box = $('#imCustom'), blob = pref('imbg', 'cover') === 'custom' ? await db.get('kv', 'imbg').catch(() => null) : null;
+  if (imBgUrl) URL.revokeObjectURL(imBgUrl);
+  imBgUrl = blob ? URL.createObjectURL(blob) : null;
+  box.replaceChildren(...!blob ? [] : [blob.type.startsWith('video/') ? h('video', { src: imBgUrl, muted: true, loop: true, autoplay: true, playsinline: true }) : h('img', { src: imBgUrl, alt: '' })]);
+  const v = $('video', box); if (v) v.muted = true; // the muted attribute alone doesn't mute a created element
+}
+async function setImBg(file) {
+  if (!/^(image|video)\//.test(file?.type)) return toast('Pick a picture, GIF or video');
+  await db.put('kv', file, 'imbg').catch(() => toast('Not enough storage for that file'));
+  ls.setItem('gp.imbg', 'custom'); applyLook(); await applyImBg(); toast('Lyrics mode background updated');
 }
 async function setBackground(file) {
   if (!file?.type.startsWith('image/')) return toast('Pick an image (JPG, PNG, WebP or GIF)');
@@ -1002,6 +1111,10 @@ function lookControls() {
     h('div', { class: 'set-row' }, h('span', { class: 'set-lbl' }, 'Background image (colours follow it)'),
       h('div', { class: 'line' }, h('button', { class: 'pill accent', onclick: () => $('#bgIn').click() }, 'Choose image…'),
         h('button', { class: 'pill', onclick: async () => { await db.del('kv', 'bg').catch(() => {}); applyBackground(); } }, 'Reset'))),
+    segRow('Lyrics mode background', 'Music video plays a video song behind the lyrics (other songs show the cover).', 'imbg', [['cover', 'Song cover'], ['video', 'Music video'], ['custom', 'Custom']], 'cover', applyImBg),
+    h('div', { class: 'set-row' }, h('span', { class: 'set-lbl' }, 'Custom lyrics mode background'),
+      h('div', { class: 'line' }, h('button', { class: 'pill accent', onclick: () => $('#imBgIn').click() }, 'Choose picture, GIF or video…'),
+        h('button', { class: 'pill', onclick: async () => { await db.del('kv', 'imbg').catch(() => {}); applyImBg(); } }, 'Reset'))),
     h('div', { class: 'set-row' }, h('span', { class: 'set-lbl' }, h('span', {}, 'Accent from background'), auto),
       h('div', { class: 'line' }, color, h('div', { class: 'swatches' }, ['#e8a07a', '#ff6b9a', '#b18cff', '#6cc4ff', '#5fe0b4', '#f5d06b', '#ff5f5f', '#e6e6e6'].map(c =>
         h('button', { class: 'swatch', style: `background:${c}`, title: c, 'aria-label': `Accent ${c}`, onclick: () => { ls.setItem('gp.accent', c); auto.checked = false; color.value = c; applyColors(); } }))))),
@@ -1096,7 +1209,7 @@ function openSound(anchor, refresh) {
     h('div', { class: 'line' }, h('h3', {}, 'Sound'), h('div', { class: 'grow' }),
       h('button', { class: 'pill', onclick: () => setSound({ muted: !snd.muted }) || openSound(anchor, true) }, snd.muted ? 'Unmute' : 'Mute'),
       h('button', { class: 'pill', onclick: () => { setSound({ ...SND_DEFAULT, vol: snd.vol }); if (S.now?.gainDb) { S.now.gainDb = 0; saveTrack(S.now); applySound(); } openSound(anchor, true); } }, 'Reset')),
-    ...soundControls()), '', refresh);
+    ...soundControls()), 'sp-pop', refresh);
 }
 
 // ================= Discord Rich Presence (the Rust side talks to the local Discord app) =================
@@ -1131,6 +1244,21 @@ async function discordArt(t) {
     return t.artUrl;
   } catch { return ''; } // offline: try again next time
 }
+
+// ================= the island (island.html, Windows): it shows this song and sends back play / pause / skip / seek =================
+let islandArt = { id: null, url: '' };
+async function islandSync() {
+  if (!TAURI?.event) return;
+  const t = S.now;
+  if (t && islandArt.id !== t.id) {
+    const url = t.cover ? await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = () => r(''); f.readAsDataURL(t.cover); }) : '';
+    islandArt = { id: t.id, url };
+  }
+  if (t !== S.now) return; // song changed while the cover was read; its own update follows
+  TAURI.event.emit('lyre-now', t ? { title: t.title, artist: t.artist || '', playing: !media.paused, pos: media.currentTime || 0, dur: isFinite(media.duration) ? media.duration : 0, art: t.cover ? islandArt.url : '' } : null);
+}
+TAURI?.event?.listen('island-hello', islandSync);
+TAURI?.event?.listen('island-cmd', ({ payload: { a, v } }) => ({ toggle, next: () => next(), prev, seek: () => { if (S.now && media.duration) media.currentTime = Math.max(0, Math.min(media.duration, +v || 0)); } })[a]?.());
 
 // ================= playlist import: Spotify / YouTube Music sign-in, or an exported file =================
 // Your app's client IDs from developer.spotify.com and console.cloud.google.com (a "Desktop app" OAuth client;
@@ -1333,7 +1461,6 @@ async function editProfile() {
   ls.setItem('gp.profile', JSON.stringify({ name: name || 'Listener', tagline }));
   loadAvatar(); renderMain();
 }
-const stat = (label, value) => h('div', { class: 'stat' }, h('b', {}, String(value)), h('span', {}, label));
 function profileView() {
   const p = profile(), tracks = [...S.tracks.values()];
   const plays = tracks.reduce((s, t) => s + (t.plays || 0), 0);
@@ -1341,26 +1468,33 @@ function profileView() {
   const artists = new Map(); for (const t of tracks) if (t.plays && t.artist) artists.set(t.artist, (artists.get(t.artist) || 0) + t.plays);
   const topArtists = [...artists].sort((a, b) => b[1] - a[1]).slice(0, 12);
   const recent = recentIds().filter(id => S.tracks.has(id)).slice(0, 8);
-  const songList = ids => h('div', { class: 'albums compact static' }, ids.map((id, i) => card(S.tracks.get(id), i, ids, null)));
-  return h('div', { class: 'view page' },
+  const nPl = S.playlists.filter(x => !x.special).length, nLiked = liked().trackIds.filter(id => S.tracks.has(id)).length;
+  const n = (v, w) => `${v} ${w}${v === 1 ? '' : 's'}`;
+  const songGrid = ids => h('div', { class: 'albums static prof-grid' }, ids.map((id, i) => card(S.tracks.get(id), i, ids, null)));
+  // artists have no picture of their own: show the cover of their most played song
+  const artistCover = a => tracks.filter(t => t.artist === a && t.cover).sort((x, y) => (y.plays || 0) - (x.plays || 0))[0];
+  const sec = (title, sub, body) => h('section', { class: 'prof-sec' }, h('h2', {}, title), sub && h('small', { class: 'muted' }, sub), body);
+  return h('div', { class: 'view page profile' },
     h('div', { class: 'profile-head' },
       h('button', { class: 'avatar-btn', title: 'Change picture', 'aria-label': 'Change profile picture', onclick: () => $('#avIn').click() }, avatarEl('xl')),
       h('div', { class: 'pl-info' }, h('small', {}, 'Profile'), h('h1', {}, p.name), p.tagline && h('div', { class: 'meta' }, p.tagline),
-        h('div', { class: 'line', style: 'margin-top:14px' }, h('button', { class: 'pill', onclick: editProfile }, icon('edit'), 'Edit profile'),
-          h('button', { class: 'pill', onclick: () => $('#avIn').click() }, 'Change picture'),
-          avatarUrl && h('button', { class: 'pill', onclick: async () => { await db.del('kv', 'avatar').catch(() => {}); loadAvatar(); } }, 'Remove picture')))),
-    h('div', { class: 'stats' },
-      stat('Songs', S.tracks.size), stat('Playlists', S.playlists.filter(x => !x.special).length),
-      stat('Liked', liked().trackIds.filter(id => S.tracks.has(id)).length), stat('Plays', plays), stat('Listening', fmtLong(listenSecs()))),
-    h('section', { class: 'section' }, h('h2', {}, 'Top songs'), top.length ? songList(top) : h('p', { class: 'muted' }, 'Play some music: your most played songs show up here.')),
-    topArtists.length > 0 && h('section', { class: 'section' }, h('h2', {}, 'Top artists'),
-      h('div', { class: 'line' }, topArtists.map(([a, n]) => h('button', { class: 'pill', onclick: () => { $('#q').value = a; go({ type: 'search', q: a }); } }, a, h('span', { class: 'muted' }, `${n} play${n === 1 ? '' : 's'}`))))),
-    recent.length > 0 && h('section', { class: 'section' }, h('h2', {}, 'Recently played'), songList(recent)),
+        h('div', { class: 'meta prof-stats' }, [n(S.tracks.size, 'Song'), n(nPl, 'Playlist'), `${nLiked} Liked`, n(plays, 'Play'), `${fmtLong(listenSecs())} Listening`].join(' • ')))),
+    h('div', { class: 'line prof-actions' },
+      h('button', { class: 'ib', title: 'Edit profile', 'aria-label': 'Edit profile', onclick: editProfile }, icon('edit')),
+      h('button', { class: 'ib', title: 'More', 'aria-label': 'More profile options', onclick: e => menu(e.currentTarget, [
+        { label: 'Edit profile', action: editProfile },
+        { label: 'Change picture', action: () => $('#avIn').click() },
+        ...(avatarUrl ? [{ label: 'Remove picture', danger: true, action: async () => { await db.del('kv', 'avatar').catch(() => {}); loadAvatar(); } }] : [])]) }, icon('more'))),
+    topArtists.length > 0 && sec('Top artists', 'Only visible to you', h('div', { class: 'prof-grid' }, topArtists.map(([a, c]) =>
+      h('button', { class: 'artist-tile', title: `${a} · ${n(c, 'play')}`, onclick: () => { $('#q').value = a; go({ type: 'search', q: a }); } },
+        trackCover(artistCover(a)), h('div', { class: 'ttl ell' }, a), h('div', { class: 'kind' }, 'Artist'))))),
+    sec('Top songs', 'Only visible to you', top.length ? songGrid(top) : h('p', { class: 'muted' }, 'Play some music: your most played songs show up here.')),
+    recent.length > 0 && sec('Recently played', '', songGrid(recent)),
     h('p', { class: 'muted small' }, 'Your profile and stats are stored only on this device.'));
 }
 
 // ================= settings page =================
-const SHORTCUTS = [['Space', 'Play / pause'], ['← →', 'Seek 5 seconds'], ['Shift + ← →', 'Previous / next song'], ['↑ ↓', 'Volume (Crate: browse, pick a song)'], ['Enter', 'Crate: open / play'], ['→', 'Crate: track list'], ['M', 'Mute'], ['S', 'Shuffle'], ['R', 'Repeat'], ['L', 'Like song'], ['F', 'Lyrics mode'], ['F11', 'Full screen'], ['/', 'Search'], ['Esc', 'Back']];
+const SHORTCUTS = [['Space', 'Play / pause'], ['← →', 'Seek 5 seconds'], ['Shift + ← →', 'Previous / next song'], ['↑ ↓', 'Volume (Crate: browse, pick a song)'], ['Enter', 'Crate: open / play'], ['→', 'Crate: track list'], ['M', 'Mute'], ['S', 'Shuffle'], ['R', 'Repeat'], ['L', 'Like song'], ['F', 'Lyrics mode'], ['[ ]', 'Lyrics later / earlier'], ['\\', 'Reset lyrics timing'], ['F11', 'Full screen'], ['/', 'Search'], ['Esc', 'Back']];
 function applyLyrScale() { document.documentElement.style.setProperty('--lyr', ls.getItem('gp.lyrScale') || 1); }
 async function deleteAll() {
   if (!await ask(`Delete all ${S.tracks.size} songs and your playlists?`, { input: false, ok: 'Delete everything', hint: 'This empties Lyre. The original files on your device are not touched.' })) return;
@@ -1390,6 +1524,8 @@ const playbackRows = () => [
   h('label', { class: 'set-row' }, h('span', { class: 'set-lbl' }, 'Playback speed'),
     h('select', { onchange: e => { ls.setItem('gp.speed', e.target.value); media.playbackRate = +e.target.value; } },
       ['0.5', '0.75', '1', '1.25', '1.5', '2'].map(v => h('option', { value: v, selected: (ls.getItem('gp.speed') || '1') === v }, v + '×')))),
+  invoke && /Windows/.test(navigator.userAgent) && h('div', { class: 'set-row' }, h('span', { class: 'set-lbl' }, 'Island'),
+    h('button', { class: 'pill', title: 'The notch at the top of your screen that shows what Lyre or Spotify is playing', onclick: () => invoke('island_settings').catch(e => toast(`Island: ${e}`)) }, 'Island settings…')),
   toggleRow('Resume last song on launch', ls.getItem('gp.resume') !== '0', 'Opens on the song you were playing (paused).', v => ls.setItem('gp.resume', v ? '1' : '0')),
   toggleRow('Compact playlists', ls.getItem('gp.compact') === '1', 'Small covers with names beside them (Classic layout).', v => ls.setItem('gp.compact', v ? '1' : '0')),
   toggleRow('Find lyrics online', onlineLyrics(), 'Sends song title & artist to lrclib.net.', v => ls.setItem('gp.onlineLyrics', v ? '1' : '0')),
@@ -1445,6 +1581,7 @@ function bindStatic() {
   $('#repBtn').onclick = () => { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; syncModes(); toast('Repeat ' + S.repeat); };
   $('#fileIn').onchange = $('#dirIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; importFiles(f); };
   $('#bgIn').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) setBackground(f); };
+  $('#imBgIn').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) setImBg(f); };
 
   let qT; $('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => {
     const q = e.target.value.trim();
@@ -1479,6 +1616,7 @@ function bindStatic() {
       f: () => setImmersive(!document.body.classList.contains('immersive')), f11: toggleFull, escape: () => openMenu ? closeMenu() : back(),
       arrowright: () => e.shiftKey ? next() : seekBy(5), arrowleft: () => e.shiftKey ? prev() : seekBy(-5),
       arrowup: () => volBy(.05), arrowdown: () => volBy(-.05), '/': () => $('#q').focus(),
+      '[': () => nudgeLyrics(-.1), ']': () => nudgeLyrics(.1), '\\': () => nudgeLyrics(0),
     }[k];
     if (act && !(k === ' ' && e.target.closest('button,[role=button]'))) { e.preventDefault(); act(); }
   });
@@ -1514,7 +1652,7 @@ async function boot() {
   const last = S.tracks.get(ls.getItem('gp.last'));
   if (last && ls.getItem('gp.resume') !== '0') { S.queue = allIds(); load(last); }
   loadAvatar();
-  applyBackground();
+  applyBackground(); applyImBg();
   checkUpdate();
 }
 // desktop only (no updater on mobile/browser): download quietly, then let the user pick when to restart

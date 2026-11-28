@@ -14,7 +14,7 @@ pub fn oauth_cancel() {
     ATTEMPT.fetch_add(1, SeqCst);
 }
 
-fn open_browser(url: &str) -> std::io::Result<std::process::Child> {
+pub(crate) fn open_browser(url: &str) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]
     return std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     #[cfg(target_os = "macos")]
