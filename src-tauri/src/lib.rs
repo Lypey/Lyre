@@ -43,6 +43,7 @@ pub fn run() {
             oauth::oauth_cancel,
             oauth::open_url,
             island::island_hit,
+            island::island_reopen,
             island::audio_levels,
             island::set_spotify_volume,
             island::island_settings,

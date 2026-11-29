@@ -6,6 +6,7 @@
 //! except over the island itself: the page reports where the island is (`island_hit`) and a
 //! small thread switches click-through on and off as the mouse moves in and out of it.
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -15,8 +16,21 @@ const WIN_H: f64 = 320.0;
 /// Where the island is inside the window (x, y, width, height in CSS pixels).
 static HIT: Mutex<(f64, f64, f64, f64)> = Mutex::new((0.0, 0.0, 0.0, 0.0));
 
-/// Creates the island window without taking the focus from Lyre; the page hides it if the island is switched off.
+/// When the island page last checked in (it asks for `island_stats` every second).
+static BEAT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Set by `island_reopen`: the watchdog rebuilds the island on its next check.
+static REOPEN: AtomicBool = AtomicBool::new(false);
+
+/// Starts the island and the thread that runs hit-testing and the watchdog.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
+    build(app)?;
+    let app = app.clone();
+    std::thread::spawn(move || watch(app));
+    Ok(())
+}
+
+/// Creates the island window without taking the focus from Lyre; the page hides it if the island is switched off.
+fn build(app: &AppHandle) -> tauri::Result<()> {
     let w = WebviewWindowBuilder::new(app, "island", WebviewUrl::App("island.html".into()))
         .title("Lyre island")
         .inner_size(WIN_W, WIN_H)
@@ -29,10 +43,31 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .maximizable(false)
         .focused(false)
         .build()?;
+    *BEAT.lock().unwrap() = Some(std::time::Instant::now());
     let _ = place(&w);
     let _ = w.set_ignore_cursor_events(true);
-    std::thread::spawn(move || hit_test(w));
     Ok(())
+}
+
+/// Throws the island window away and makes a new one (a fresh page and WebView2 process).
+fn rebuild(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("island") {
+        let _ = w.destroy();
+        // the label stays taken until the window is really gone
+        for _ in 0..100 {
+            if app.get_webview_window("island").is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    let _ = build(app);
+}
+
+/// Reopens the island from scratch (Lyre's settings: "Reopen island").
+#[tauri::command]
+pub fn island_reopen() {
+    REOPEN.store(true, Ordering::Relaxed);
 }
 
 /// Pins the window to the top centre of its screen.
@@ -44,19 +79,32 @@ fn place(window: &WebviewWindow) -> Result<(), String> {
     window.set_position(PhysicalPosition::new(x, m.position().y)).map_err(|e| e.to_string())
 }
 
-/// Lets the mouse reach the island only while it's over the island (about 30 checks a second).
-fn hit_test(w: WebviewWindow) {
-    let (mut catching, mut n, mut pk) = (false, 0u32, None);
+/// Lets the mouse reach the island only while it's over the island (about 30 checks a second),
+/// and once a second makes sure the island is still alive: after long use its page can crash or
+/// freeze (the see-through window then just looks gone), so a window that's showing but whose
+/// page went quiet, or a window that vanished, is built again.
+fn watch(app: AppHandle) {
+    let (mut catching, mut n, mut pk, mut win) = (false, 0u32, None, None::<WebviewWindow>);
     loop {
         std::thread::sleep(std::time::Duration::from_millis(30));
         // the window's place and scale barely change: ask (a round trip to the UI thread) once a second
         if n % 33 == 0 {
-            if w.app_handle().get_webview_window("island").is_none() {
-                return; // closed
+            if app.get_webview_window("main").is_none() {
+                return; // Lyre is closing
             }
-            pk = w.inner_position().ok().zip(w.scale_factor().ok());
+            let quiet = BEAT.lock().unwrap().is_some_and(|t| t.elapsed() > std::time::Duration::from_secs(20));
+            let w = app.get_webview_window("island");
+            // a hidden island (switched off) is allowed to be quiet: hidden pages get their timers slowed down
+            let dead = w.as_ref().is_none_or(|w| quiet && w.is_visible().unwrap_or(false));
+            if REOPEN.swap(false, Ordering::Relaxed) || dead {
+                rebuild(&app);
+                catching = false;
+            }
+            win = app.get_webview_window("island");
+            pk = win.as_ref().and_then(|w| w.inner_position().ok().zip(w.scale_factor().ok()));
         }
         n = n.wrapping_add(1);
+        let Some(w) = &win else { continue };
         let (Ok(c), Some((p, k))) = (w.cursor_position(), pk) else { continue };
         let (x, y) = ((c.x - p.x as f64) / k, (c.y - p.y as f64) / k);
         let (hx, hy, hw, hh) = *HIT.lock().unwrap();
@@ -135,6 +183,7 @@ pub struct Stats {
 
 #[tauri::command]
 pub async fn island_stats() -> Stats {
+    *BEAT.lock().unwrap() = Some(std::time::Instant::now());
     #[cfg(windows)]
     return win::stats();
     #[cfg(not(windows))]

@@ -1527,7 +1527,11 @@ const playbackRows = () => [
     h('select', { onchange: e => { ls.setItem('gp.speed', e.target.value); media.playbackRate = +e.target.value; } },
       ['0.5', '0.75', '1', '1.25', '1.5', '2'].map(v => h('option', { value: v, selected: (ls.getItem('gp.speed') || '1') === v }, v + '×')))),
   invoke && /Windows/.test(navigator.userAgent) && h('div', { class: 'set-row' }, h('span', { class: 'set-lbl' }, 'Island'),
-    h('button', { class: 'pill', title: 'The notch at the top of your screen that shows what Lyre or Spotify is playing', onclick: () => invoke('island_settings').catch(e => toast(`Island: ${e}`)) }, 'Island settings…')),
+    h('button', { class: 'pill', title: 'The notch at the top of your screen that shows what Lyre or Spotify is playing', onclick: () => invoke('island_settings').catch(e => toast(`Island: ${e}`)) }, 'Island settings…'),
+    h('button', { class: 'pill', title: "Brings the island back if it's gone (also switches it on)", onclick: () => {
+      try { ls.setItem('gp.island', JSON.stringify({ ...JSON.parse(ls.getItem('gp.island') || '{}'), on: true })); } catch { ls.setItem('gp.island', '{"on":true}'); }
+      invoke('island_reopen').then(() => toast('Island reopened')).catch(e => toast(`Island: ${e}`));
+    } }, 'Reopen island')),
   toggleRow('Resume last song on launch', ls.getItem('gp.resume') !== '0', 'Opens on the song you were playing (paused).', v => ls.setItem('gp.resume', v ? '1' : '0')),
   toggleRow('Compact playlists', ls.getItem('gp.compact') === '1', 'Small covers with names beside them (Classic layout).', v => ls.setItem('gp.compact', v ? '1' : '0')),
   toggleRow('Find lyrics online', onlineLyrics(), 'Sends song title & artist to lrclib.net.', v => ls.setItem('gp.onlineLyrics', v ? '1' : '0')),
