@@ -613,7 +613,8 @@ function spSection(id, show) {
     playback: [spCard(...playbackRows())],
     library: [spCard(...libraryRows())],
     stats: [profileView()],
-    about: [spCard(appVersion(h('b', {}, 'Lyre')), h('span', { class: 'muted' }, 'Rust + Tauri. Your music stays on this device.')),
+    about: [spCard(appVersion(h('b', {}, 'Lyre')), h('span', { class: 'muted' }, 'Rust + Tauri. Your music stays on this device.'),
+      TAURI?.updater && h('div', { class: 'line' }, h('button', { class: 'pill', onclick: () => checkUpdate(true) }, 'Check for updates'))),
       spCard(h('div', { class: 'set-lbl' }, 'Keyboard shortcuts'), h('div', { class: 'keys' }, SHORTCUTS.map(([k, d]) => [h('kbd', {}, k), h('span', {}, d)])))],
   }[id];
 }
@@ -1664,11 +1665,18 @@ async function boot() {
   checkUpdate();
 }
 // desktop only (no updater on mobile/browser): download quietly, then let the user pick when to restart
-async function checkUpdate() {
+// manual: from Settings › About, so it says what happened
+let updating = false;
+async function checkUpdate(manual) {
+  if (updating) return manual && toast('Already checking for updates…');
+  updating = true;
   try {
+    if (manual) toast('Checking for updates…', true);
     const u = await TAURI?.updater?.check();
-    if (!u) return;
+    if (!u) return manual && toast(`You're on the latest version`);
+    if (manual) toast(`Downloading Lyre ${u.version}…`, true);
     await u.download();
+    if (manual) toast(`Lyre ${u.version} downloaded`);
     const d = h('dialog', { class: 'glass modal' }, h('form', { method: 'dialog' }, h('h3', {}, `Lyre ${u.version} is ready`),
       h('p', { class: 'hint' }, 'Restart to finish updating. Your library and settings stay.'),
       h('div', { class: 'row' }, h('button', { class: 'pill', value: 'later' }, 'Later'), h('button', { class: 'pill', value: 'now' }, 'Restart now'))));
@@ -1678,6 +1686,7 @@ async function checkUpdate() {
       try { await u.install(); await TAURI.process.relaunch(); } catch (e) { toast(`Update failed: ${e}`); }
     });
     document.body.append(d); d.showModal();
-  } catch (e) { console.warn('update', e); } // offline or no release yet: try again next start
+  } catch (e) { console.warn('update', e); if (manual) toast(`Couldn't check for updates: ${e}`); } // offline or no release yet: try again next start
+  finally { updating = false; }
 }
 boot();
