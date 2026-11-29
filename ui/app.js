@@ -72,6 +72,8 @@ const ICONS = {
 const icon = n => h('span', { class: 'ic', innerHTML: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>` });
 const setIcon = (el, n) => el.replaceChildren(icon(n));
 let toastT;
+// fills in the installed version (from tauri.conf.json), so About never goes out of date
+const appVersion = el => (TAURI?.app?.getVersion?.().then(v => { el.textContent = `Lyre ${v}`; }).catch(() => {}), el);
 function toast(msg, sticky) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); if (!sticky) toastT = setTimeout(() => el.classList.remove('show'), 2800); }
 
 // ================= storage (IndexedDB keeps the actual files, covers and backgrounds) =================
@@ -611,7 +613,7 @@ function spSection(id, show) {
     playback: [spCard(...playbackRows())],
     library: [spCard(...libraryRows())],
     stats: [profileView()],
-    about: [spCard(h('b', {}, 'Lyre 1.0.0'), h('span', { class: 'muted' }, 'Rust + Tauri. Your music stays on this device.')),
+    about: [spCard(appVersion(h('b', {}, 'Lyre')), h('span', { class: 'muted' }, 'Rust + Tauri. Your music stays on this device.')),
       spCard(h('div', { class: 'set-lbl' }, 'Keyboard shortcuts'), h('div', { class: 'keys' }, SHORTCUTS.map(([k, d]) => [h('kbd', {}, k), h('span', {}, d)])))],
   }[id];
 }
