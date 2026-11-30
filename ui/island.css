@@ -159,3 +159,4 @@ html:has(body.set), body.set { background: #121214; }
 .btn.danger { color: #ff6961; }
 .about { display: flex; gap: 16px; align-items: center; padding: 18px 4px; }
 .about img { width: 56px; height: 56px; }
+:root.light .about img { filter: invert(1); } /* white logo would vanish on the light island */
